@@ -4,6 +4,7 @@ export interface PartitionInfo {
   freeBytes: number;
   driveLetter: string | null;
   isSystem: boolean;
+  devicePath?: string | null;
 }
 
 export interface DiskInfo {

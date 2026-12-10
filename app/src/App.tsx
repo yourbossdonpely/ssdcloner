@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import { formatBytes, formatPercent } from "./lib/format";
 import { validateClonePlan, type DiskInfo } from "./lib/clonePlan";
-import { backupHealth, planRetention, type BackupJob, type BackupMode, type BackupScope } from "./lib/backupJob";
+import { backupHealth, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
 import { isUpdateAvailable } from "./lib/updater";
 
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
@@ -11,7 +11,17 @@ type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "
 const APP_NAME = "SSD Cloner by Don PELY";
 const VERSION = "0.1.0";
 
-interface BackupTemplate { name: string; scope: BackupScope; mode: BackupMode; dest: string }
+interface BackupTemplate {
+  name: string; scope: BackupScope; mode: BackupMode; dest: string;
+  schedule?: Schedule; sources?: string[]; lastRunAt?: string;
+}
+
+/** OS device path for a whole disk id (mirrors clone_engine::resolve_disk_device). */
+function devicePathForDisk(id: string): string {
+  const platform = navigator.platform.toLowerCase();
+  if (platform.includes("win")) return `\\\\.\\PhysicalDrive${id}`;
+  return `/dev/${id}`;
+}
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -105,6 +115,41 @@ export default function App() {
     return () => { window.clearTimeout(timer); window.clearInterval(interval); };
   }, []);
 
+  // In-app scheduler: every minute, run any due daily/weekly file-backup
+  // template (only while the app is open — labelled as such in the UI).
+  useEffect(() => {
+    let running = false;
+    const tick = async () => {
+      if (running) return;
+      const now = Date.now();
+      const due = templates.filter((t) =>
+        t.scope === "files" && t.schedule && t.schedule !== "manual" && (t.sources?.length ?? 0) > 0 &&
+        isScheduleDue(t.schedule, t.lastRunAt ? Date.parse(t.lastRunAt) : null, now));
+      if (due.length === 0) return;
+      running = true;
+      for (const t of due) {
+        try {
+          const summary = await callHost<{ filesCopied: number; bytesCopied: number; manifestPath: string }>(
+            "run_file_backup",
+            { req: { sources: t.sources, dest: t.dest, mode: t.mode, previousManifest: null } },
+          );
+          setJobs((prev) => [{
+            id: `job-${Date.now()}`, name: t.name, scope: t.scope, mode: t.mode, status: "succeeded",
+            destPath: t.dest, bytes: summary.bytesCopied, startedAt: new Date().toISOString(), manifestPath: summary.manifestPath,
+          }, ...prev]);
+          setTemplates((prev) => prev.map((x) => x.name === t.name && x.dest === t.dest ? { ...x, lastRunAt: new Date().toISOString() } : x));
+          setNotice(`Scheduled backup "${t.name}" finished.`);
+        } catch {
+          setNotice(`Scheduled backup "${t.name}" could not run (desktop host or destination unavailable).`);
+        }
+      }
+      running = false;
+    };
+    const interval = window.setInterval(tick, 60000);
+    tick();
+    return () => window.clearInterval(interval);
+  }, [templates]);
+
   const health = useMemo(() => backupHealth(jobs, Date.now()), [jobs]);
 
   const nav: { id: Page; label: string; icon: string }[] = [
@@ -149,7 +194,7 @@ export default function App() {
         {page === "clone" && <ClonePage disks={disks} setNotice={setNotice} />}
         {page === "reports" && <ReportsPage jobs={jobs} setJobs={setJobs} />}
         {page === "recovery" && <RecoveryPage />}
-        {page === "tools" && <ToolsPage jobs={jobs} templates={templates} setTemplates={setTemplates} setNotice={setNotice} goBackup={(t) => { sessionStorage.setItem("ssdcloner.applyTemplate", JSON.stringify(t)); setPage("backup"); }} />}
+        {page === "tools" && <ToolsPage disks={disks} jobs={jobs} templates={templates} setTemplates={setTemplates} setNotice={setNotice} goBackup={(t) => { sessionStorage.setItem("ssdcloner.applyTemplate", JSON.stringify(t)); setPage("backup"); }} />}
         {page === "settings" && <SettingsPage setNotice={setNotice} />}
         {page === "about" && <AboutPage />}
       </main>
@@ -204,7 +249,10 @@ function ActionCard({ icon, title, text, onClick }: { icon: string; title: strin
   );
 }
 
-function DiskCard({ disk, checked, onToggle }: { disk: DiskInfo; checked: boolean; onToggle?: () => void }) {
+function DiskCard({ disk, checked, onToggle, selectedPartitions, onTogglePartition }: {
+  disk: DiskInfo; checked: boolean; onToggle?: () => void;
+  selectedPartitions?: string[]; onTogglePartition?: (key: string) => void;
+}) {
   const used = disk.usedBytes || 0;
   const partitions = disk.partitions ?? [];
   return (
@@ -217,13 +265,23 @@ function DiskCard({ disk, checked, onToggle }: { disk: DiskInfo; checked: boolea
       </div>
       <div className="bar"><span style={{ width: `${formatPercent(used, disk.sizeBytes)}%` }} /></div>
       <div className="disk-parts">
-        {partitions.map((p, i) => (
+        {partitions.map((p, i) => {
+          const key = p.devicePath ?? `${disk.id}:${i}`;
+          return (
           <div key={i} className="partition">
-            <div className="partition-name">{p.name}{p.driveLetter ? ` (${p.driveLetter}:)` : ""}</div>
+            <div className="partition-name">
+              {onTogglePartition && (
+                <input type="checkbox" checked={(selectedPartitions ?? []).includes(key)} disabled={!p.devicePath}
+                  title={p.devicePath ? `Select partition ${p.devicePath}` : "No raw device path exposed for this partition by the OS"}
+                  onChange={() => onTogglePartition(key)} />
+              )}
+              {p.name}{p.driveLetter ? ` (${p.driveLetter}:)` : ""}
+            </div>
             <div className="bar thin"><span style={{ width: `${formatPercent(Math.max(0, p.sizeBytes - p.freeBytes), p.sizeBytes)}%` }} /></div>
-            <small className="muted">From {formatBytes(p.sizeBytes)}, {formatBytes(p.freeBytes)} free</small>
+            <small className="muted">From {formatBytes(p.sizeBytes)}, {formatBytes(p.freeBytes)} free{p.devicePath ? ` · ${p.devicePath}` : ""}</small>
           </div>
-        ))}
+          );
+        })}
         {partitions.length === 0 && <small className="muted">No partition details reported by the OS.</small>}
       </div>
     </div>
@@ -240,6 +298,11 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   const [dest, setDest] = useState("");
   const [sourcesText, setSourcesText] = useState("");
   const [selectedDisks, setSelectedDisks] = useState<string[]>([]);
+  const [selectedPartitions, setSelectedPartitions] = useState<string[]>([]);
+  const [compression, setCompression] = useState<"none" | "fast" | "standard" | "maximum">("none");
+  const [password, setPassword] = useState("");
+  const [splitMb, setSplitMb] = useState(0);
+  const [schedule, setSchedule] = useState<Schedule>("manual");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string>("");
 
@@ -262,37 +325,75 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
 
   async function start() {
     setResult("");
-    if (!dest.trim()) { setResult("Enter a destination folder first."); return; }
-    if (scope !== "files") {
-      setResult(
-        `Plan ready: ${scope} image, ${mode} mode, destination ${dest}. ` +
-        "The disk/system image engine is Phase 2 (gated until physical-device testing — see guide/05). " +
-        "Nothing was written. Save this as a template and use File backup now, or run a clone dry-run under Clone & migrate.",
-      );
+    if (!dest.trim()) { setResult("Enter a destination first (folder for file backup, image path or folder for image backup)."); return; }
+    const useImage = scope !== "files" || compression !== "none" || password.length > 0 || splitMb > 0;
+
+    if (!useImage) {
+      if (sources.length === 0) { setResult("Add at least one source file or folder path (one per line)."); return; }
+      setBusy(true);
+      try {
+        const summary = await callHost<{ filesCopied: number; filesSkipped: number; bytesCopied: number; manifestPath: string }>(
+          "run_file_backup",
+          { req: { sources, dest: dest.trim(), mode, previousManifest: mode === "full" ? null : (prevManifest ?? null) } },
+        );
+        addJob({
+          id: `job-${Date.now()}`, name, scope, mode, status: "succeeded", destPath: dest.trim(),
+          bytes: summary.bytesCopied, startedAt: new Date().toISOString(), manifestPath: summary.manifestPath,
+        });
+        setResult(`Backup complete: ${summary.filesCopied} file(s) copied (${formatBytes(summary.bytesCopied)}), ${summary.filesSkipped} unchanged skipped. Manifest: ${summary.manifestPath}`);
+        setNotice("File backup finished.");
+      } catch (e) {
+        setResult(`Backup failed: ${String(e)}. File operations need the desktop app (npm run tauri dev / installed build).`);
+      } finally { setBusy(false); }
       return;
     }
-    if (sources.length === 0) { setResult("Add at least one source file or folder path (one per line)."); return; }
+
+    // Image engine (.scimg): files, partitions, whole disks or the system disk.
+    const destTrimmed = dest.trim();
+    const imagePath = destTrimmed.toLowerCase().endsWith(".scimg")
+      ? destTrimmed
+      : `${destTrimmed.replace(/[\\/]+$/, "")}/backup-${Date.now()}.scimg`;
+    let rawSources: string[] = [];
+    if (scope === "disk") {
+      if (selectedDisks.length === 0) { setResult("Select at least one source disk."); return; }
+      rawSources = selectedDisks.map(devicePathForDisk);
+    } else if (scope === "system") {
+      const sys = disks.find((d) => d.isSystem) ?? disks[0];
+      if (!sys) { setResult("No system disk found."); return; }
+      rawSources = [devicePathForDisk(sys.id)];
+    } else if (scope === "partition") {
+      if (selectedPartitions.length === 0) { setResult("Select at least one partition with a device path (others have no raw path on this OS)."); return; }
+      rawSources = selectedPartitions;
+    } else if (sources.length === 0) {
+      setResult("Add at least one source file or folder path (one per line)."); return;
+    }
     setBusy(true);
     try {
-      const summary = await callHost<{ filesCopied: number; filesSkipped: number; bytesCopied: number; manifestPath: string }>(
-        "run_file_backup",
-        { req: { sources, dest: dest.trim(), mode, previousManifest: mode === "full" ? null : (prevManifest ?? null) } },
+      const summary = await callHost<{ parts: string[]; entries: number; bytesPlain: number; bytesStored: number }>(
+        "create_image_cmd",
+        { req: { sources: scope === "files" ? sources : [], rawSources, dest: imagePath, compression, password: password || null, splitMb } },
       );
       addJob({
-        id: `job-${Date.now()}`, name, scope, mode, status: "succeeded", destPath: dest.trim(),
-        bytes: summary.bytesCopied, startedAt: new Date().toISOString(), manifestPath: summary.manifestPath,
+        id: `job-${Date.now()}`, name, scope, mode, status: "succeeded", destPath: imagePath,
+        bytes: summary.bytesPlain, startedAt: new Date().toISOString(), manifestPath: summary.parts[0],
       });
-      setResult(`Backup complete: ${summary.filesCopied} file(s) copied (${formatBytes(summary.bytesCopied)}), ${summary.filesSkipped} unchanged skipped. Manifest: ${summary.manifestPath}`);
-      setNotice("File backup finished.");
+      setResult(
+        `Image backup complete: ${summary.entries} entr${summary.entries === 1 ? "y" : "ies"}, ${formatBytes(summary.bytesPlain)} → ${formatBytes(summary.bytesStored)} stored` +
+        `${password ? " (encrypted)" : ""}${compression !== "none" ? `, compression: ${compression}` : ""}. ` +
+        `Parts: ${summary.parts.join(", ")}` +
+        (summary.parts.length > 1 ? `. Keep all parts together — restore/verify can start from any part.` : ".") +
+        (mode !== "full" ? " Note: image backup is a full snapshot; incremental/differential applies to file backup manifests." : ""),
+      );
+      setNotice("Image backup finished.");
     } catch (e) {
-      setResult(`Backup failed: ${String(e)}. File operations need the desktop app (npm run tauri dev / installed build).`);
+      setResult(`Image backup failed: ${String(e)}. Disk/partition imaging usually needs administrator/root rights so the raw device can be read.`);
     } finally { setBusy(false); }
   }
 
   function saveTemplate() {
     if (!name.trim() || !dest.trim()) { setResult("Give the template a name and destination first."); return; }
-    setTemplates([...templates, { name: name.trim(), scope, mode, dest: dest.trim() }]);
-    setResult(`Template "${name.trim()}" saved.`);
+    setTemplates([...templates, { name: name.trim(), scope, mode, dest: dest.trim(), schedule, sources: scope === "files" ? sources : [] }]);
+    setResult(`Template "${name.trim()}" saved${schedule !== "manual" ? ` (schedule: ${schedule}, runs while the app is open)` : ""}.`);
   }
 
   return (
@@ -316,14 +417,26 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         </label>
         <label>Task name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Documents weekly" /></label>
         <label>Destination folder<input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup" /></label>
-        <label>Compression (fast mode)
-          <select disabled title="Full compression engine is Phase 2"><option>Standard — Phase 2 engine</option><option>None</option><option>Maximum</option></select>
+        <label>Compression (image backup)
+          <select value={compression} onChange={(e) => setCompression(e.target.value as typeof compression)}>
+            <option value="none">None</option>
+            <option value="fast">Fast</option>
+            <option value="standard">Standard</option>
+            <option value="maximum">Maximum</option>
+          </select>
         </label>
-        <label>Encryption password (Phase 2 engine)
-          <input type="password" disabled placeholder="Encryption arrives with the Phase-2 image engine" />
+        <label>Encryption password (image backup; leave empty for none)
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="AES-256-GCM — remember it, there is no recovery" />
         </label>
-        <label>Schedule
-          <select><option>Manual — run now</option><option>Daily (Phase 2 scheduler)</option><option>Weekly (Phase 2 scheduler)</option></select>
+        <label>Split image into parts of (MB; 0 = no splitting)
+          <input type="number" min={0} value={splitMb} onChange={(e) => setSplitMb(Math.max(0, Number(e.target.value) || 0))} />
+        </label>
+        <label>Schedule (file backups; runs while SSD Cloner is open)
+          <select value={schedule} onChange={(e) => setSchedule(e.target.value as Schedule)}>
+            <option value="manual">Manual — run now</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
         </label>
       </div>
 
@@ -338,23 +451,123 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
 
       {scope !== "files" && (
         <>
-          <h3 className="sub-title">Source drive</h3>
-          <p className="muted">Select the source. The image engine is Phase 2 — selecting here builds the plan/template.</p>
+          <h3 className="sub-title">Source {scope === "partition" ? "partitions" : scope === "system" ? "system disk" : "disks"}</h3>
+          <p className="muted">
+            {scope === "partition"
+              ? "Tick partitions with a raw device path. Imaging reads them byte-for-byte into a .scimg image (administrator rights required)."
+              : scope === "system"
+                ? "System backup images the whole disk Windows/macOS/Linux booted from (boot + system partitions included)."
+                : "Tick whole disks to image byte-for-byte into a .scimg image (administrator rights required)."}
+          </p>
           <div className="disk-list">
             {disks.map((d) => (
-              <DiskCard key={d.id} disk={d} checked={selectedDisks.includes(d.id)}
-                onToggle={() => setSelectedDisks((p) => p.includes(d.id) ? p.filter((x) => x !== d.id) : [...p, d.id])} />
+              <DiskCard key={d.id} disk={d}
+                checked={scope === "system" ? d.isSystem : selectedDisks.includes(d.id)}
+                onToggle={scope === "partition" ? undefined : () => setSelectedDisks((p) => p.includes(d.id) ? p.filter((x) => x !== d.id) : [...p, d.id])}
+                selectedPartitions={scope === "partition" ? selectedPartitions : undefined}
+                onTogglePartition={scope === "partition" ? (key) => setSelectedPartitions((p) => p.includes(key) ? p.filter((x) => x !== key) : [...p, key]) : undefined} />
             ))}
           </div>
         </>
       )}
 
       <div className="row">
-        <button className="btn-primary" disabled={busy} onClick={start}>{busy ? "Working…" : scope === "files" ? "Start backup" : "Create image plan"}</button>
+        <button className="btn-primary" disabled={busy} onClick={start}>{busy ? "Working…" : scope === "files" && compression === "none" && !password && splitMb === 0 ? "Start backup" : "Start image backup"}</button>
         <button className="btn-ghost" onClick={saveTemplate}>Save as template</button>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
     </>
+  );
+}
+
+interface ImageEntryInfo { path: string; kind: string; size: number; sha256: string }
+
+function ImageRestorePanel() {
+  const [imagePath, setImagePath] = useState("");
+  const [password, setPassword] = useState("");
+  const [target, setTarget] = useState("");
+  const [overwrite, setOverwrite] = useState(false);
+  const [entries, setEntries] = useState<ImageEntryInfo[]>([]);
+  const [selectedEntry, setSelectedEntry] = useState("");
+  const [rawTarget, setRawTarget] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function list() {
+    setBusy(true);
+    try {
+      const h = await callHost<{ compression: string; encrypted: boolean; entries: ImageEntryInfo[] }>("list_image_cmd", { path: imagePath.trim() });
+      setEntries(h.entries);
+      setSelectedEntry(h.entries.find((e) => e.kind === "raw")?.path ?? h.entries[0]?.path ?? "");
+      setResult(`Image: compression=${h.compression}, encrypted=${h.encrypted}, ${h.entries.length} entr${h.entries.length === 1 ? "y" : "ies"}.`);
+    } catch (e) { setResult(`Cannot list image: ${String(e)}`); }
+    finally { setBusy(false); }
+  }
+
+  async function verify() {
+    setBusy(true);
+    try {
+      const r = await callHost<{ entries: number; okEntries: number; failedEntries: string[]; bytesChecked: number }>(
+        "verify_image_cmd", { path: imagePath.trim(), password: password || null });
+      setResult(`Checked ${r.okEntries}/${r.entries} entries (${formatBytes(r.bytesChecked)})` +
+        (r.failedEntries.length ? ` — FAILED: ${r.failedEntries.join(", ")}` : " — all OK."));
+    } catch (e) { setResult(`Verify failed: ${String(e)}`); }
+    finally { setBusy(false); }
+  }
+
+  async function restoreFiles() {
+    if (!target.trim()) { setResult("Enter a restore target folder."); return; }
+    setBusy(true);
+    try {
+      const r = await callHost<{ written: number; skippedExisting: number; bytesWritten: number }>(
+        "extract_image_cmd", { path: imagePath.trim(), password: password || null, targetDir: target.trim(), onlyEntry: null, overwrite });
+      setResult(`Restored ${r.written} entries (${formatBytes(r.bytesWritten)}), skipped ${r.skippedExisting} existing.`);
+    } catch (e) { setResult(`Restore failed: ${String(e)}`); }
+    finally { setBusy(false); }
+  }
+
+  async function restoreRaw() {
+    if (!selectedEntry || !rawTarget.trim()) { setResult("List the image, choose a raw entry and enter the target device/file path."); return; }
+    setBusy(true);
+    try {
+      const n = await callHost<number>("restore_raw_cmd", {
+        path: imagePath.trim(), password: password || null, entryPath: selectedEntry,
+        targetPath: rawTarget.trim(), confirm: confirmText,
+      });
+      setResult(`Raw entry restored: ${formatBytes(n)} written to ${rawTarget.trim()}.`);
+    } catch (e) { setResult(`Raw restore failed: ${String(e)}`); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="panel">
+      <h3>Restore from an image (.scimg)</h3>
+      <label>Image path (any part, e.g. backup.scimg.part001)
+        <input value={imagePath} onChange={(e) => setImagePath(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg.part001" /></label>
+      <label>Image password (if encrypted)
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty if unencrypted" /></label>
+      <div className="row">
+        <button className="btn-ghost" disabled={busy || !imagePath.trim()} onClick={list}>Browse image (mount preview)</button>
+        <button className="btn-ghost" disabled={busy || !imagePath.trim()} onClick={verify}>Check image integrity</button>
+      </div>
+      {entries.length > 0 && (
+        <label>Entry
+          <select value={selectedEntry} onChange={(e) => setSelectedEntry(e.target.value)}>
+            {entries.map((e) => <option key={e.path} value={e.path}>{e.path} [{e.kind}] — {formatBytes(e.size)}</option>)}
+          </select>
+        </label>
+      )}
+      <label>Restore files to folder<input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" /></label>
+      <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files</label>
+      <div className="row"><button className="btn-primary" disabled={busy || !imagePath.trim()} onClick={restoreFiles}>Restore image files</button></div>
+      <h3>Restore a raw disk/partition entry (hardware-independent)</h3>
+      <p className="muted">Writes the raw entry byte-for-byte to a target file or device (e.g. <code>\\.\PhysicalDrive1</code> on Windows, <code>/dev/sdb</code> on Linux). Any compatible hardware works — drivers/boot is the restored OS's own first-boot job. Administrator rights required for devices.</p>
+      <label>Target device / file path<input value={rawTarget} onChange={(e) => setRawTarget(e.target.value)} placeholder="\\.\PhysicalDrive1" /></label>
+      <label>Type CLONE to confirm overwriting the target<input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" /></label>
+      <div className="row"><button className="btn-primary" disabled={busy || confirmText.trim().toUpperCase() !== "CLONE"} onClick={restoreRaw}>Restore raw entry to target</button></div>
+      {result && <div className="result-box" role="status">{result}</div>}
+    </div>
   );
 }
 
@@ -411,6 +624,7 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
         <div className="row"><button className="btn-primary" disabled={busy || !manifest.trim()} onClick={restore}>Restore files</button></div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
+      <ImageRestorePanel />
     </>
   );
 }
@@ -419,6 +633,10 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
   const [srcId, setSrcId] = useState(disks[0]?.id ?? "");
   const [dstId, setDstId] = useState(disks[1]?.id ?? "");
   const [confirm, setConfirm] = useState(false);
+  const [cloneMode, setCloneMode] = useState<"disk" | "partition">("disk");
+  const [confirmText, setConfirmText] = useState("");
+  const [srcPart, setSrcPart] = useState("");
+  const [dstPart, setDstPart] = useState("");
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -431,45 +649,76 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
     try {
       const errs = await callHost<string[]>("validate_clone_plan_cmd", { source, target }).catch(() => errors);
       setResult(errs.length === 0
-        ? `Dry-run OK: ${source.name} (${formatBytes(source.sizeBytes)}) → ${target.name} (${formatBytes(target.sizeBytes)}). Serials: ${source.serial ?? "n/a"} → ${target.serial ?? "n/a"}. The raw clone engine is Phase 2 and gated — nothing was written.`
+        ? `Dry-run OK: ${source.name} (${formatBytes(source.sizeBytes)}) → ${target.name} (${formatBytes(target.sizeBytes)}). Serials: ${source.serial ?? "n/a"} → ${target.serial ?? "n/a"}. Type CLONE below and press Clone to execute (administrator rights required for physical disks).`
         : `Dry-run found problems:\n${errs.join("\n")}`);
     } catch (e) { setResult(String(e)); }
   }
 
   async function execute() {
-    if (!source || !target) return;
     setBusy(true);
     try {
-      const msg = await callHost<string>("execute_disk_clone", { source, target });
-      setResult(msg);
+      if (cloneMode === "partition") {
+        if (!srcPart || !dstPart || srcPart === dstPart) { setResult("Choose two different source and target partitions."); return; }
+        const n = await callHost<number>("clone_partition", { sourceDevice: srcPart, targetDevice: dstPart, confirm: confirmText });
+        setResult(`Partition cloned: ${formatBytes(n)} copied (${srcPart} → ${dstPart}).`);
+        setNotice("Partition clone finished.");
+        return;
+      }
+      if (!source || !target) return;
+      const n = await callHost<number>("execute_disk_clone", { source, target, confirm: confirmText });
+      setResult(`Disk cloned: ${formatBytes(n)} copied (${source.name} → ${target.name}). Verify the target boots / check its partitions before trusting it.`);
+      setNotice("Disk clone finished.");
     } catch (e) {
-      // Expected while the engine is gated: the host explains nothing was written.
-      setResult(String(e));
-      setNotice("Clone execute is gated (Phase 2). Dry-run plan remains available.");
+      setResult(`Clone failed: ${String(e)}. Physical disks need administrator/root rights; nothing shows as success unless every byte was written.`);
     } finally { setBusy(false); }
   }
+
+  const allPartitions = disks.flatMap((d) => (d.partitions ?? []).filter((p) => p.devicePath).map((p) => ({ disk: d.name, path: p.devicePath as string, name: p.name, sizeBytes: p.sizeBytes })));
+  const partitionOptions = (sel: string) => allPartitions.map((p) => (
+    <option key={p.path} value={p.path}>{p.path} — {p.name} ({formatBytes(p.sizeBytes)}) on {p.disk}{p.path === sel ? "" : ""}</option>
+  ));
 
   const opts = (sel: string) => disks.map((d) => <option key={d.id} value={d.id}>{d.name} — {formatBytes(d.sizeBytes)}{d.id === sel ? "" : ""}</option>);
 
   return (
     <>
       <SectionTitle>Clone &amp; migrate</SectionTitle>
-      <p className="muted">Copy your whole disk one-to-one onto a larger or faster drive. Cloning writes directly to the target — verify serial numbers, not just sizes (two drives can share a model name).</p>
+      <p className="muted">Copy a whole disk or a single partition one-to-one onto a larger or faster drive. Cloning writes directly to the target — verify serial numbers, not just sizes (two drives can share a model name). Administrator/root rights are required for physical devices.</p>
+      <div className="panel">
+        <label>Clone mode
+          <select value={cloneMode} onChange={(e) => setCloneMode(e.target.value as "disk" | "partition")}>
+            <option value="disk">Whole disk</option>
+            <option value="partition">Single partition</option>
+          </select>
+        </label>
+      </div>
+      {cloneMode === "partition" ? (
+        <div className="panel two-col">
+          <label>Source partition<select value={srcPart} onChange={(e) => setSrcPart(e.target.value)}><option value="">Choose…</option>{partitionOptions(srcPart)}</select></label>
+          <label>Target partition<select value={dstPart} onChange={(e) => setDstPart(e.target.value)}><option value="">Choose…</option>{partitionOptions(dstPart)}</select></label>
+          {srcPart && dstPart && srcPart === dstPart && <div className="result-box error">Source and target partitions must be different.</div>}
+          {allPartitions.length === 0 && <p className="muted">No partitions with raw device paths were reported by the OS.</p>}
+        </div>
+      ) : (
+        <>
       <div className="panel two-col">
         <label>Source disk<select value={srcId} onChange={(e) => setSrcId(e.target.value)}>{opts(srcId)}</select></label>
         <label>Target disk<select value={dstId} onChange={(e) => setDstId(e.target.value)}>{opts(dstId)}</select></label>
       </div>
-      {source && <DiskCard disk={source} checked={false} />}
-      {target && <DiskCard disk={target} checked={false} />}
-      {errors.length > 0 ? (
+        </>
+      )}
+      {cloneMode === "disk" && source && <DiskCard disk={source} checked={false} />}
+      {cloneMode === "disk" && target && <DiskCard disk={target} checked={false} />}
+      {cloneMode === "disk" && (errors.length > 0 ? (
         <div className="result-box error" role="alert">{errors.map((e) => <div key={e}>⚠ {e}</div>)}</div>
       ) : source && target ? (
         <div className="result-box ok">Plan passes all safety checks: different disks, target capacity sufficient, target is not the running system disk.</div>
-      ) : null}
-      <label className="checkline"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I understand the target disk will be overwritten when the Phase-2 engine runs</label>
+      ) : null)}
+      <label className="checkline"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I understand the target will be overwritten</label>
+      <label>Type CLONE to confirm<input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" /></label>
       <div className="row">
         <button className="btn-ghost" onClick={dryRun}>Dry-run plan</button>
-        <button className="btn-primary" disabled={busy || errors.length > 0 || !confirm} onClick={execute}>{busy ? "Working…" : "Clone disk (gated Phase 2)"}</button>
+        <button className="btn-primary" disabled={busy || !confirm || confirmText.trim().toUpperCase() !== "CLONE" || (cloneMode === "disk" && errors.length > 0) || (cloneMode === "partition" && (!srcPart || !dstPart || srcPart === dstPart))} onClick={execute}>{busy ? "Cloning…" : cloneMode === "partition" ? "Clone partition" : "Clone disk"}</button>
       </div>
       {result && <div className="result-box" role="status" style={{ whiteSpace: "pre-line" }}>{result}</div>}
     </>
@@ -512,6 +761,23 @@ function ReportsPage({ jobs, setJobs }: { jobs: BackupJob[]; setJobs: (j: Backup
 
 function RecoveryPage() {
   const [checks, setChecks] = useState<boolean[]>([false, false, false, false]);
+  const [kitDest, setKitDest] = useState("");
+  const [kitResult, setKitResult] = useState("");
+  const [kitBusy, setKitBusy] = useState(false);
+
+  async function buildKit() {
+    setKitBusy(true);
+    try {
+      const r = await callHost<{ kitPath: string; exeCopied: string; adkPresent: boolean; files: number }>(
+        "build_recovery_kit", { dest: kitDest.trim() });
+      setKitResult(
+        `Recovery kit built at ${r.kitPath}: app copied (${r.exeCopied}), ${r.files} files hashed in manifest.json. ` +
+        `Microsoft ADK detected on this machine: ${r.adkPresent ? "yes — WinPE media can be built with ADK tools" : "no — download the free Windows ADK to build bootable WinPE media (see README-RECOVERY.txt in the kit)"}. ` +
+        "Copy the whole kit folder + your .scimg images to the rescue USB.",
+      );
+    } catch (e) { setKitResult(`Recovery kit failed: ${String(e)}`); }
+    finally { setKitBusy(false); }
+  }
   const steps = [
     "Create recovery media for this OS (Windows: WinPE via Microsoft ADK Tools → Emergency Disk guidance; Linux: Clonezilla-compatible bootable USB/ISO; macOS: recovery/installer media)",
     "Boot-test the medium on the actual computer",
@@ -521,22 +787,31 @@ function RecoveryPage() {
   return (
     <>
       <SectionTitle>Recovery — prepare to recover when Windows won't start</SectionTitle>
-      <p className="muted">The media builder is Phase 2 (per-OS, needs external toolkits like Microsoft ADK on Windows). Use this checklist now, and keep network/storage details outside the affected system.</p>
+      <p className="muted">Build the recovery kit below (portable app copy + instructions + ADK detection), then boot-test it. For Windows, bootable WinPE media is created with Microsoft's ADK tools — the kit tells you whether ADK is installed on this machine. Keep network/storage details outside the affected system.</p>
       <div className="panel">
         {steps.map((s, i) => (
           <label key={s} className="checkline"><input type="checkbox" checked={checks[i]} onChange={(e) => setChecks((p) => p.map((v, idx) => idx === i ? e.target.checked : v))} /> {s}</label>
         ))}
         <p className="muted">{checks.filter(Boolean).length}/4 done. Refresh recovery media whenever drivers, image handling or boot compatibility change.</p>
       </div>
+      <div className="panel">
+        <h3>Build recovery kit (portable offline rescue copy)</h3>
+        <p className="muted">Copies the app into a kit folder with a SHA-256 manifest and per-OS boot instructions (WinPE via Microsoft ADK on Windows, bootable Linux USB, macOS Recovery). The kit detects whether the Windows ADK is installed so the instructions match your machine.</p>
+        <label>Kit folder (e.g. a USB drive)<input value={kitDest} onChange={(e) => setKitDest(e.target.value)} placeholder="E:\SSD-Cloner-Recovery" /></label>
+        <div className="row"><button className="btn-primary" disabled={kitBusy || !kitDest.trim()} onClick={buildKit}>{kitBusy ? "Building…" : "Build recovery kit"}</button></div>
+        {kitResult && <div className="result-box" role="status">{kitResult}</div>}
+      </div>
     </>
   );
 }
 
-function ToolsPage({ jobs, templates, setTemplates, setNotice, goBackup }: {
-  jobs: BackupJob[]; templates: BackupTemplate[]; setTemplates: (t: BackupTemplate[]) => void;
+function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }: {
+  disks: DiskInfo[]; jobs: BackupJob[]; templates: BackupTemplate[]; setTemplates: (t: BackupTemplate[]) => void;
   setNotice: (s: string) => void; goBackup: (t: BackupTemplate) => void;
 }) {
   const [protectPath, setProtectPath] = useState("");
+  const [vhdDiskId, setVhdDiskId] = useState(disks[0]?.id ?? "");
+  const [vhdDest, setVhdDest] = useState("");
   const [result, setResult] = useState("");
   const [keepAtLeast, setKeepAtLeast] = useState(2);
   const [incomingGiB, setIncomingGiB] = useState(5);
@@ -548,6 +823,14 @@ function ToolsPage({ jobs, templates, setTemplates, setNotice, goBackup }: {
       setResult(`${on ? "Protected" : "Unprotected"} ${n} file(s) (read-only ${on ? "on" : "off"}).`);
       setNotice("Image protection updated.");
     } catch (e) { setResult(`Image protection needs the desktop app: ${String(e)}`); }
+  }
+
+  async function exportVhd() {
+    try {
+      const n = await callHost<number>("export_vhd_from_disk", { diskId: vhdDiskId, destPath: vhdDest.trim() });
+      setResult(`Fixed VHD written to ${vhdDest.trim()}: ${formatBytes(n)} raw bytes + footer. Mountable as a virtual disk by Windows/Hyper-V tooling.`);
+      setNotice("VHD export finished.");
+    } catch (e) { setResult(`VHD export failed: ${String(e)} (administrator rights are required to read a physical disk)`); }
   }
 
   const deletable = planRetention(jobs, { keepAtLeast, destFreeBytes: freeGiB * GB, incomingBytes: incomingGiB * GB });
@@ -587,6 +870,17 @@ function ToolsPage({ jobs, templates, setTemplates, setNotice, goBackup }: {
         <p className="muted">{deletableJobs.length === 0
           ? "Nothing needs to be removed for this incoming backup."
           : `Would remove oldest set(s) first: ${deletableJobs.map((j) => `${j.name} (${new Date(j.startedAt).toLocaleDateString()})`).join(", ")}`}</p>
+      </div>
+      <div className="panel">
+        <h3>Export disk to VHD (fixed virtual disk)</h3>
+        <p className="muted">Streams a whole physical disk into a standard fixed-format VHD file (raw bytes + 512-byte footer) for virtual machines and archival. Administrator rights required.</p>
+        <label>Source disk
+          <select value={vhdDiskId} onChange={(e) => setVhdDiskId(e.target.value)}>
+            {disks.map((d) => <option key={d.id} value={d.id}>{d.name} — {formatBytes(d.sizeBytes)}</option>)}
+          </select>
+        </label>
+        <label>Destination .vhd path<input value={vhdDest} onChange={(e) => setVhdDest(e.target.value)} placeholder="D:\Images\disk0.vhd" /></label>
+        <div className="row"><button className="btn-ghost" disabled={!vhdDest.trim() || !vhdDiskId} onClick={exportVhd}>Export fixed VHD</button></div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
     </>

@@ -28,7 +28,15 @@ app/
 | `verify_backup` | Recompute SHA-256 vs manifest → ok/missing/mismatch counts |
 | `restore_files` | Copy manifest files to chosen folder (overwrite only on explicit flag) |
 | `validate_clone_plan_cmd` | Runs the same safety rules as the UI; returns the dry-run report |
-| `execute_disk_clone` | **Gated**: returns an error until the Phase-2 engine + physical tests land. Never reports fake success |
+| `execute_disk_clone` | Typed-`CLONE` raw disk clone (device paths resolved per OS; admin required) |
+| `clone_partition` | Typed-`CLONE` raw partition clone between device paths |
+| `create_image_cmd` / `verify_image_cmd` / `list_image_cmd` / `extract_image_cmd` / `restore_raw_cmd` | `.scimg` engine: chunked zlib + AES-256-GCM (PBKDF2) + optional `.partNNN` splitting; raw-entry restore to any device |
+| `export_vhd_from_disk` / `export_vhd_from_path` | Fixed-format VHD export (raw bytes + 512-byte footer) |
+| `build_recovery_kit` | Portable kit: app copy + SHA-256 manifest + per-OS instructions + Windows ADK detection |
+
+A second binary, **`ssdcloner-cli`** (`src-tauri/src/bin/ssdcloner-cli.rs`),
+exposes the same engines on the command line (list-disks, backup, image
+create/verify/list/restore/restore-raw, clone, clone-partition, vhd).
 | `protect_backup` | Sets/clears read-only on a backup set (image protection) |
 
 In a plain browser (`npm run dev` without Tauri) disk lists fall back to

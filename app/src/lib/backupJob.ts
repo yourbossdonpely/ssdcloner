@@ -42,6 +42,25 @@ export function backupHealth(jobs: BackupJob[], nowMs: number): BackupHealth {
   return { level: "excellent", reason: `Last backup "${last.name}" succeeded.`, lastRunAt: last.startedAt };
 }
 
+export type Schedule = "manual" | "daily" | "weekly";
+
+const SCHEDULE_INTERVAL_MS: Record<Schedule, number> = {
+  manual: Number.POSITIVE_INFINITY,
+  daily: 24 * 60 * 60 * 1000,
+  weekly: 7 * 24 * 60 * 60 * 1000,
+};
+
+/**
+ * In-app scheduler decision: is a scheduled backup due?
+ * (Runs only while SSD Cloner is open — the OS-level scheduler service
+ *  is a separate, later piece; see guide/02.)
+ */
+export function isScheduleDue(schedule: Schedule, lastRunMs: number | null, nowMs: number): boolean {
+  if (schedule === "manual") return false;
+  if (lastRunMs === null) return true;
+  return nowMs - lastRunMs >= SCHEDULE_INTERVAL_MS[schedule];
+}
+
 export interface RetentionOptions {
   keepAtLeast: number;
   destFreeBytes: number;

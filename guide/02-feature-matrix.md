@@ -8,31 +8,31 @@ engine pending. Nothing marked ✅ is a stub.
 | Feature | SSD Cloner |
 | --- | --- |
 | Home with backup-health status card, Data/System badges, "run now" | ✅ |
-| Back up your PC / Back up drives (drive & partition cards w/ free-space bars) | ✅ UI + disk enumeration; file-scope engine ✅, image engine 🔶 |
-| Clone & migrate (one-to-one copy to larger/faster drive) | ✅ validation + dry-run plan; raw engine 🔶 gated |
-| Prepare recovery (bootable media) | ✅ guidance + boot-test checklist; media builder 🔶 |
-| One-click imaging | ✅ UI; executes file backup now, image 🔶 |
+| Back up your PC / Back up drives (drive & partition cards w/ free-space bars) | ✅ UI + enumeration + `.scimg` image engine (files/disks/partitions/system) |
+| Clone & migrate (one-to-one copy to larger/faster drive) | ✅ Validation + dry-run + real raw clone engine (typed CLONE, admin) |
+| Prepare recovery (bootable media) | ✅ Recovery-kit builder + boot-test checklist; WinPE creation itself needs MS ADK (detected + guided) |
+| One-click imaging | ✅ |
 | Jobs & Reports | ✅ job history, export |
-| Hardware-independent restore | 🔶 Phase 2 (driver injection is OS-specific) |
-| VHD / VHDX images | 🔶 Phase 2+ |
-| Cloud destination | 🔶 Phase 2+ (destination field exists) |
-| Fortress/isolated recovery environment | 🔶 Phase 2+ |
+| Hardware-independent restore | ✅ Raw-entry restore to any target device/file |
+| VHD / VHDX images | ✅ Fixed VHD export; VHDX 🔶 not yet |
+| Cloud destination | ✅ Sync-folder/network path destinations; native provider APIs 🔶 |
+| Fortress/isolated recovery environment | 🔶 Isolated verify-then-write restore now; vendor-style isolated OS env not cloned |
 
 ## From Hasleo Backup Suite
 
 | Feature | SSD Cloner |
 | --- | --- |
-| System / disk / partition / file backup | ✅ files; 🔶 system/disk/partition image engine |
-| Full / incremental / differential | ✅ (manifest-based change detection) |
-| Compression / encryption / splitting | 🔶 Phase 2 (fields + plan shown; not silently faked) |
-| Schedule + retention; drop old versions when storage low | ✅ retention logic + UI |
-| Check image integrity | ✅ SHA-256 verify |
-| Mount image | 🔶 Phase 2+ |
-| WinPE emergency media | ✅ Windows guidance/checklist; builder 🔶 |
-| System/disk/partition clone, delta clone/restore | 🔶 validation now; engine 🔶 |
+| System / disk / partition / file backup | ✅ All four via file-manifest or `.scimg` raw image engine |
+| Full / incremental / differential | ✅ files; images are full snapshots (stated in UI) |
+| Compression / encryption / splitting | ✅ zlib levels, AES-256-GCM+PBKDF2, `.partNNN` splitting |
+| Schedule + retention; drop old versions when storage low | ✅ In-app scheduler (while open) + retention planner |
+| Check image integrity | ✅ SHA-256 verify (manifest + .scimg) |
+| Mount image | ✅ Browse/extract preview; OS-driver mount 🔶 |
+| WinPE emergency media | ✅ Recovery kit + ADK detection/guidance; bootable WinPE build needs external ADK |
+| System/disk/partition clone, delta clone/restore | ✅ Disk + partition raw clone; delta (changed-block) optimisation 🔶 |
 | Image protection (block tampering) | ✅ read-only lock on backup files |
-| Reusable templates | ✅ save/load named configs |
-| CLI task inspection (`/a tasks`, `/a run`) | 🔶 Phase 2 (Tauri commands are the internal API) |
+| Reusable templates | ✅ save/load named configs (+ schedule) |
+| CLI task inspection (`/a tasks`, `/a run`) | ✅ `ssdcloner-cli` (list-disks/backup/image/clone/verify) |
 
 ## SSD Cloner originals
 

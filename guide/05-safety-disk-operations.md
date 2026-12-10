@@ -18,18 +18,13 @@ both are unit-tested):
    "overwrite" explicitly; every backup writes a SHA-256 manifest first,
    so a partial/interrupted set is detectable via **Check image**.
 
-## Per-OS Phase-2 engine plan (for implementers)
+## Engine status (updated)
 
-- **Windows**: `\\.\PhysicalDriveN` + `FSCTL_LOCK_VOLUME`/VSS snapshot for
-  a quiesced source; admin elevation required. WinPE media via Windows ADK
-  (external download, cannot be vendored).
-- **Linux**: prefer our own bundled Rust engine; `partclone`/`dd` may be
-  used as *bundled or detected* helpers only — never require the user to
-  install extra tools (self-contained installers, guide/04). `pkexec`
-  for elevation.
-- **macOS**: `diskutil`/`dd` with admin rights; SIP/Authenticode constraints;
-  notarized helper may be needed.
-
-None of this is enabled until it passes tests on physical spare disks.
-A matching SHA-256 proves file integrity — it does **not** prove a cloned
-disk will boot; boot-test on real hardware before trusting any clone.
+The clone engine (`clone_engine.rs`) and `.scimg` image engine
+(`image.rs`) are implemented and unit-tested with file-level round-trips
+(plain / compressed / encrypted / split / tamper-evident / wrong-password).
+Remaining before trusting bootability on real hardware: physical spare-disk
+clone + boot tests per OS, macOS disk enumeration (still a Phase-2 stub —
+file/image operations with typed paths already work there), VHDX writing,
+and changed-block ("delta") clone optimisation. Windows ADK (for WinPE
+media creation) and a signed macOS helper remain external prerequisites.

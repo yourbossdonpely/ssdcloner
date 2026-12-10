@@ -65,3 +65,26 @@
   Restore, Clone & migrate, Reports, Recovery, Tools) + About + Settings
   + Collapse = 10 sidebar items / 9 pages; 25 tracked features
   (10 from O&O list + 11 from Hasleo list + 4 SSD Cloner originals).
+- Owner asked to implement **all** missing features. Done in this pass:
+  raw clone engine (disk + partition, typed `CLONE`), `.scimg` image
+  engine (chunked zlib standard/fast/maximum, AES-256-GCM + PBKDF2
+  210k, `.partNNN` splitting, corrupt/wrong-password detection),
+  image verify/browse/extract/raw-restore, fixed-VHD export, recovery-kit
+  builder with ADK detection, `ssdcloner-cli` binary, in-app daily/weekly
+  scheduler (tested `isScheduleDue`). Stale pre-feature installer build
+  was stopped and will be rebuilt from this code.
+- Bugs found & fixed by tests/smoke tests: VHD checksum computed before
+  unique-id field; split-image `read_range` not advancing across part
+  boundaries; PowerShell enumeration `Measure-Object` on hashtables +
+  Int32 overflow on 2 TB disks (initially returned an empty disk list);
+  PBKDF2 test vector corrected to RFC 7914. Tauri `#[command]` functions
+  must stay private — CLI uses public `*_impl` wrappers.
+- Verification: Rust **16/16** cargo tests; frontend **31/31** Vitest;
+  `tsc` + production build clean. CLI smoke-tested on this machine:
+  real 2×2 TB disk enumeration, encrypted+compressed+split image
+  round-trip with SHA-256 match after restore, wrong-password verify
+  exits 1, clone dry-runs enforce capacity + system-disk rules both ways.
+- Still genuinely pending (needs hardware/external tools, not faked):
+  macOS disk enumeration, VHDX writing, OS-driver image mounting,
+  changed-block delta clone, bootable WinPE creation (needs MS ADK),
+  physical spare-disk boot tests before trusting cloned disks to boot.

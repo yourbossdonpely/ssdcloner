@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupHealth, planRetention, type BackupJob } from "./backupJob";
+import { backupHealth, isScheduleDue, planRetention, type BackupJob } from "./backupJob";
 
 const day = 24 * 60 * 60 * 1000;
 const now = new Date("2026-12-10T12:00:00Z").getTime();
@@ -34,6 +34,26 @@ describe("backupHealth", () => {
 
   it("needs attention when the last success is older than 7 days", () => {
     expect(backupHealth([job(8, "succeeded")], now).level).toBe("attention");
+  });
+});
+
+describe("isScheduleDue", () => {
+  const hour = 60 * 60 * 1000;
+  it("manual schedule is never due", () => {
+    expect(isScheduleDue("manual", null, now)).toBe(false);
+    expect(isScheduleDue("manual", now - 30 * day, now)).toBe(false);
+  });
+  it("daily is due after 24h, not before", () => {
+    expect(isScheduleDue("daily", now - 23 * hour, now)).toBe(false);
+    expect(isScheduleDue("daily", now - 25 * hour, now)).toBe(true);
+  });
+  it("weekly is due after 7 days, not before", () => {
+    expect(isScheduleDue("weekly", now - 6 * day, now)).toBe(false);
+    expect(isScheduleDue("weekly", now - 8 * day, now)).toBe(true);
+  });
+  it("never-run schedules are due immediately", () => {
+    expect(isScheduleDue("daily", null, now)).toBe(true);
+    expect(isScheduleDue("weekly", null, now)).toBe(true);
   });
 });
 

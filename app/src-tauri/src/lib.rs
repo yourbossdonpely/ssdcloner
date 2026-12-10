@@ -7,6 +7,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::Manager;
 
+pub mod clone_engine;
+pub mod crypto;
+pub mod image;
+pub mod vhd;
+
 // ---------- shared types (mirror src/lib/*.ts) ----------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,6 +22,10 @@ pub struct PartitionInfo {
     pub free_bytes: u64,
     pub drive_letter: Option<String>,
     pub is_system: bool,
+    /// OS device path for raw partition cloning/imaging when known
+    /// (Windows `\\.\C:`, Linux `/dev/sda1`); None when the OS did not expose one.
+    #[serde(default)]
+    pub device_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,22 +201,25 @@ $result = @(
       Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | ForEach-Object {
         $letter = if ($_.DriveLetter) { [string]$_.DriveLetter } else { $null }
         $free = if ($letter -and $vols.ContainsKey($letter)) { $vols[$letter] } else { 0 }
+        $dev = if ($letter) { "\\.\" + $letter + ":" } else { $null }
         @{
           name = [string]$_.Type
           sizeBytes = [uint64]$_.Size
           freeBytes = [uint64]$free
           driveLetter = $letter
           isSystem = ($letter -eq $sys)
+          devicePath = $dev
         }
       }
     )
-    $freeTotal = ($parts | Measure-Object -Property freeBytes -Sum).Sum
-    if ($null -eq $freeTotal) { $freeTotal = 0 }
+    $freeTotal = 0
+    foreach ($p in $parts) { $freeTotal += [uint64]$p.freeBytes }
+    $used = if ([uint64]$d.Size -gt $freeTotal) { [uint64]$d.Size - $freeTotal } else { [uint64]0 }
     @{
       id = [string]$d.Number
       name = [string]$d.FriendlyName
       sizeBytes = [uint64]$d.Size
-      usedBytes = [uint64]([math]::Max(0, $d.Size - $freeTotal))
+      usedBytes = [uint64]$used
       isSystem = @( $parts | Where-Object { $_.isSystem } ).Count -gt 0
       serial = [string]$d.SerialNumber
       partitions = $parts
@@ -264,11 +276,12 @@ fn list_disks_linux() -> Result<Vec<DiskInfo>, String> {
                         is_system = true;
                     }
                     partitions.push(PartitionInfo {
-                        name: cname,
+                        name: cname.clone(),
                         size_bytes: child.get("size").map(parse_lsblk_size).unwrap_or(0),
                         free_bytes: 0,
                         drive_letter: None,
                         is_system: cmp == "/",
+                        device_path: Some(format!("/dev/{}", cname)),
                     });
                 }
             }
@@ -304,11 +317,11 @@ fn list_disks() -> Result<Vec<DiskInfo>, String> {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FileBackupRequest {
-    sources: Vec<String>,
-    dest: String,
-    mode: String,
-    previous_manifest: Option<String>,
+pub struct FileBackupRequest {
+    pub sources: Vec<String>,
+    pub dest: String,
+    pub mode: String,
+    pub previous_manifest: Option<String>,
 }
 
 #[tauri::command]
@@ -453,22 +466,153 @@ fn validate_clone_plan_cmd(source: DiskInfo, target: DiskInfo) -> Vec<String> {
     validate_clone_plan(&source, &target)
 }
 
-/// Raw sector cloning is Phase 2: it requires per-OS privileged engine code
-/// plus physical-device testing (guide/05). This command NEVER fakes success.
-#[tauri::command]
-fn execute_disk_clone(source: DiskInfo, target: DiskInfo) -> Result<String, String> {
-    let errors = validate_clone_plan(&source, &target);
+/// Real raw disk clone: validates the plan, requires the typed "CLONE"
+/// confirmation, then streams source → target device bytes. Physical-drive
+/// writes fail with access-denied unless the app runs as administrator/root
+/// (surfaced verbatim). Shared by the GUI command and the CLI binary.
+pub fn do_execute_disk_clone(source: &DiskInfo, target: &DiskInfo, confirm: &str) -> Result<u64, String> {
+    clone_engine::require_confirmation(confirm)?;
+    let errors = validate_clone_plan(source, target);
     if !errors.is_empty() {
         return Err(format!("Clone plan is unsafe: {}", errors.join(" ")));
     }
-    let enabled = std::env::var("SSDCLONER_ENABLE_RAW_DISK").map(|v| v == "1").unwrap_or(false);
-    if !enabled {
-        return Err(format!(
-            "Dry-run plan is valid ({} -> {}), but the raw disk clone engine is Phase 2 and stays gated until it passes physical-device tests (guide/05-safety-disk-operations.md). Nothing was written to any disk.",
-            source.name, target.name
-        ));
+    let src = clone_engine::resolve_disk_device(&source.id);
+    let dst = clone_engine::resolve_disk_device(&target.id);
+    clone_engine::clone_contents(&src, &dst)
+}
+
+#[tauri::command]
+fn execute_disk_clone(source: DiskInfo, target: DiskInfo, confirm: String) -> Result<u64, String> {
+    do_execute_disk_clone(&source, &target, &confirm)
+}
+
+/// Partition-to-partition raw clone between two device paths
+/// (Windows `\\.\C:` volumes, Linux `/dev/sda1`, …). Typed confirmation required.
+pub fn do_clone_partition(source_device: &str, target_device: &str, confirm: &str) -> Result<u64, String> {
+    clone_engine::require_confirmation(confirm)?;
+    clone_engine::clone_contents(source_device, target_device)
+}
+
+#[tauri::command]
+fn clone_partition(source_device: String, target_device: String, confirm: String) -> Result<u64, String> {
+    do_clone_partition(&source_device, &target_device, &confirm)
+}
+
+// ---------- image engine commands ----------
+
+#[tauri::command]
+fn create_image_cmd(req: image::CreateImageRequest) -> Result<image::ImageSummary, String> {
+    image::create_image(req)
+}
+
+#[tauri::command]
+fn verify_image_cmd(path: String, password: Option<String>) -> Result<image::ImageVerifyReport, String> {
+    image::verify_image(&path, password.as_deref())
+}
+
+#[tauri::command]
+fn list_image_cmd(path: String) -> Result<image::ImageHeader, String> {
+    Ok(image::open_image(&path)?.header)
+}
+
+#[tauri::command]
+fn extract_image_cmd(path: String, password: Option<String>, target_dir: String, only_entry: Option<String>, overwrite: bool) -> Result<image::ExtractSummary, String> {
+    image::extract_image(&path, password.as_deref(), &target_dir, only_entry.as_deref(), overwrite)
+}
+
+/// Restore one raw disk/partition entry from an image onto a target file/device.
+#[tauri::command]
+fn restore_raw_cmd(path: String, password: Option<String>, entry_path: String, target_path: String, confirm: String) -> Result<u64, String> {
+    clone_engine::require_confirmation(&confirm)?;
+    image::restore_raw_entry(&path, password.as_deref(), &entry_path, &target_path)
+}
+
+// ---------- VHD export commands ----------
+
+#[tauri::command]
+fn export_vhd_from_disk(disk_id: String, dest_path: String) -> Result<u64, String> {
+    let src = clone_engine::resolve_disk_device(&disk_id);
+    vhd::export_fixed_vhd(&src, &dest_path)
+}
+
+#[tauri::command]
+fn export_vhd_from_path(source_path: String, dest_path: String) -> Result<u64, String> {
+    vhd::export_fixed_vhd(&source_path, &dest_path)
+}
+
+// ---------- recovery kit ----------
+
+/// Build a portable recovery kit folder: a copy of this app binary, a
+/// SHA-256 manifest, per-OS boot-media instructions, and (where the
+/// Microsoft ADK is installed) a note that WinPE media can be built from
+/// it. This is an honest, usable offline rescue kit — it does not pretend
+/// to create bootable media without the OS toolkit.
+#[tauri::command]
+fn build_recovery_kit(dest: String) -> Result<serde_json::Value, String> {
+    let dest_dir = PathBuf::from(&dest);
+    std::fs::create_dir_all(&dest_dir).map_err(|e| format!("Cannot create kit folder {}: {e}", dest_dir.display()))?;
+    let exe = std::env::current_exe().map_err(|e| format!("Cannot locate app executable: {e}"))?;
+    let exe_name = exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "ssd-cloner.exe".into());
+    let exe_dest = dest_dir.join(&exe_name);
+    std::fs::copy(&exe, &exe_dest).map_err(|e| format!("Cannot copy app into kit: {e}"))?;
+
+    let adk_present = {
+        let pf = std::env::var("ProgramFiles(x86)").unwrap_or_default();
+        !pf.is_empty() && Path::new(&pf).join("Windows Kits").join("10").join("Assessment and Deployment Kit").exists()
+    };
+
+    let readme = format!(
+        "SSD CLONER BY DON PELY — RECOVERY KIT\n\
+         ======================================\n\n\
+         Contents:\n  * {exe_name} — SSD Cloner by Don PELY (copy this whole folder to your rescue USB)\n  \
+         * manifest.json — SHA-256 of kit files (verify nothing was corrupted in copying)\n\n\
+         HOW TO RECOVER WHEN THE OS WILL NOT START\n\
+         1) Windows: build bootable WinPE media with the Microsoft ADK (Deployment and Imaging Tools Environment, 'makewinpemedia'), \
+         boot the PC from it, then copy this kit + your .scimg image onto the WinPE desktop and run the app / ssdcloner-cli from there.\n   \
+         ADK detected on this machine: {adk_present} (if false, download Windows ADK from Microsoft — it is a free external prerequisite, not bundled).\n\
+         2) Linux: write a Clonezilla Live / any bootable Linux USB, boot it, mount this kit, run the Linux build of SSD Cloner or ssdcloner-cli.\n\
+         3) macOS: boot macOS Recovery / installer media, open Terminal, mount this kit and your backup volume, run the macOS build.\n\n\
+         Always: verify your image first (Check image), test-restore one file, and keep the target confirmation 'CLONE' only for disks you mean to overwrite.\n",
+        exe_name = exe_name,
+        adk_present = adk_present
+    );
+    let readme_path = dest_dir.join("README-RECOVERY.txt");
+    std::fs::write(&readme_path, readme).map_err(|e| format!("Cannot write kit README: {e}"))?;
+
+    let mut files = Vec::new();
+    for p in [&exe_dest, &readme_path] {
+        let hash = sha256_of_file(p).unwrap_or_default();
+        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        files.push(serde_json::json!({
+            "file": p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            "size": size,
+            "sha256": hash,
+        }));
     }
-    Err("SSDCLONER_ENABLE_RAW_DISK=1 is set, but the raw clone engine is not implemented yet (Phase 2). Nothing was written to any disk.".to_string())
+    let manifest = serde_json::json!({
+        "app": "SSD Cloner by Don PELY",
+        "version": env!("CARGO_PKG_VERSION"),
+        "adkPresent": adk_present,
+        "files": files,
+    });
+    std::fs::write(dest_dir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap())
+        .map_err(|e| format!("Cannot write kit manifest: {e}"))?;
+
+    Ok(serde_json::json!({
+        "kitPath": dest_dir.to_string_lossy(),
+        "exeCopied": exe_dest.to_string_lossy(),
+        "adkPresent": adk_present,
+        "files": files.len(),
+    }))
+}
+
+/// Public impl wrappers for the CLI binary (Tauri commands themselves stay private).
+pub fn list_disks_impl() -> Result<Vec<DiskInfo>, String> {
+    list_disks()
+}
+
+pub fn run_file_backup_impl(req: FileBackupRequest) -> Result<BackupSummary, String> {
+    run_file_backup(req)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -488,7 +632,16 @@ pub fn run() {
             restore_files,
             protect_backup,
             validate_clone_plan_cmd,
-            execute_disk_clone
+            execute_disk_clone,
+            clone_partition,
+            create_image_cmd,
+            verify_image_cmd,
+            list_image_cmd,
+            extract_image_cmd,
+            restore_raw_cmd,
+            export_vhd_from_disk,
+            export_vhd_from_path,
+            build_recovery_kit
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
