@@ -36,7 +36,7 @@ engine pending. Nothing marked ✅ is a stub.
 
 ## SSD Cloner originals
 
-- Gold-on-black theme. Installers: Windows NSIS shipped (offline WebView2); MSI/macOS DMG/Linux DEB+AppImage via CI matrix 🔶 artifacts pending.
+- Golden-white theme with generated multi-colour PNG icons. Installers: Windows NSIS (perMachine, elevated; offline WebView2), MSI/macOS DMG/Linux DEB+AppImage via CI matrix.
 - In-app signed updates via Tauri updater (GitHub Releases `latest.json`) — wired + automatic; activates when the maintainer sets the signing pubkey (guide/04).
 - Dry-run clone plans with serial/capacity safety checks before any write.
 - SHA-256 manifest per backup set — portable across Windows/macOS/Linux.
