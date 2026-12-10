@@ -42,6 +42,13 @@ export function backupHealth(jobs: BackupJob[], nowMs: number): BackupHealth {
   return { level: "excellent", reason: `Last backup "${last.name}" succeeded.`, lastRunAt: last.startedAt };
 }
 
+/** Desktop-notification text for a finished job (pure; sending is in App.tsx). */
+export function completionNotification(jobName: string, ok: boolean): { title: string; body: string } {
+  return ok
+    ? { title: "SSD Cloner: backup complete", body: `"${jobName}" finished successfully.` }
+    : { title: "SSD Cloner: backup failed", body: `"${jobName}" did not complete — open SSD Cloner for details.` };
+}
+
 export type Schedule = "manual" | "daily" | "weekly";
 
 const SCHEDULE_INTERVAL_MS: Record<Schedule, number> = {

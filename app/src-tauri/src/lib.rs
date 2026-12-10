@@ -10,6 +10,7 @@ use tauri::Manager;
 pub mod clone_engine;
 pub mod crypto;
 pub mod image;
+pub mod macos;
 pub mod vhd;
 
 // ---------- shared types (mirror src/lib/*.ts) ----------
@@ -309,9 +310,13 @@ fn list_disks() -> Result<Vec<DiskInfo>, String> {
     {
         list_disks_linux()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
     {
-        Err("Disk enumeration on macOS is Phase 2 (see guide/05-safety-disk-operations.md). File backup/restore works on macOS.".to_string())
+        macos::list_disks_macos()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err("Disk enumeration is not implemented for this platform yet. File backup/restore works everywhere.".to_string())
     }
 }
 
@@ -494,8 +499,31 @@ pub fn do_clone_partition(source_device: &str, target_device: &str, confirm: &st
 }
 
 #[tauri::command]
-fn clone_partition(source_device: String, target_device: String, confirm: String) -> Result<u64, String> {
-    do_clone_partition(&source_device, &target_device, &confirm)
+fn clone_partition(source_device: String, target_device: String, confirm: String, delta: bool) -> Result<serde_json::Value, String> {
+    clone_engine::require_confirmation(&confirm)?;
+    if delta {
+        let s = clone_engine::clone_delta_contents(&source_device, &target_device)?;
+        Ok(serde_json::to_value(s).unwrap())
+    } else {
+        Ok(serde_json::json!(do_clone_partition(&source_device, &target_device, &confirm)?))
+    }
+}
+
+/// Delta disk clone: only changed 1 MiB blocks are written to the target.
+pub fn do_clone_disk_delta(source: &DiskInfo, target: &DiskInfo, confirm: &str) -> Result<clone_engine::DeltaCloneSummary, String> {
+    clone_engine::require_confirmation(confirm)?;
+    let errors = validate_clone_plan(source, target);
+    if !errors.is_empty() {
+        return Err(format!("Clone plan is unsafe: {}", errors.join(" ")));
+    }
+    let src = clone_engine::resolve_disk_device(&source.id);
+    let dst = clone_engine::resolve_disk_device(&target.id);
+    clone_engine::clone_delta_contents(&src, &dst)
+}
+
+#[tauri::command]
+fn clone_disk_delta(source: DiskInfo, target: DiskInfo, confirm: String) -> Result<clone_engine::DeltaCloneSummary, String> {
+    do_clone_disk_delta(&source, &target, &confirm)
 }
 
 // ---------- image engine commands ----------
@@ -512,7 +540,7 @@ fn verify_image_cmd(path: String, password: Option<String>) -> Result<image::Ima
 
 #[tauri::command]
 fn list_image_cmd(path: String) -> Result<image::ImageHeader, String> {
-    Ok(image::open_image(&path)?.header)
+    image::list_image_chain(&path)
 }
 
 #[tauri::command]
@@ -538,6 +566,17 @@ fn export_vhd_from_disk(disk_id: String, dest_path: String) -> Result<u64, Strin
 #[tauri::command]
 fn export_vhd_from_path(source_path: String, dest_path: String) -> Result<u64, String> {
     vhd::export_fixed_vhd(&source_path, &dest_path)
+}
+
+#[tauri::command]
+fn export_vhdx_from_disk(disk_id: String, dest_path: String) -> Result<u64, String> {
+    let src = clone_engine::resolve_disk_device(&disk_id);
+    vhd::export_dynamic_vhdx(&src, &dest_path)
+}
+
+#[tauri::command]
+fn export_vhdx_from_path(source_path: String, dest_path: String) -> Result<u64, String> {
+    vhd::export_dynamic_vhdx(&source_path, &dest_path)
 }
 
 // ---------- recovery kit ----------
@@ -619,6 +658,7 @@ pub fn run_file_backup_impl(req: FileBackupRequest) -> Result<BackupSummary, Str
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let _ = app.handle().path();
@@ -634,6 +674,7 @@ pub fn run() {
             validate_clone_plan_cmd,
             execute_disk_clone,
             clone_partition,
+            clone_disk_delta,
             create_image_cmd,
             verify_image_cmd,
             list_image_cmd,
@@ -641,6 +682,8 @@ pub fn run() {
             restore_raw_cmd,
             export_vhd_from_disk,
             export_vhd_from_path,
+            export_vhdx_from_disk,
+            export_vhdx_from_path,
             build_recovery_kit
         ])
         .run(tauri::generate_context!())

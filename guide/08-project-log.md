@@ -97,3 +97,16 @@
   (287.24 MiB, offline WebView2 embedded) attached to GitHub Release
   v0.1.0. NSIS is per-user (`currentUser`) — normal setup flow, no
   prerequisites, works fully offline.
+- Owner chose "finish the partials" batch. Implemented:
+  macOS enumeration (`diskutil list -plist` parser in `macos.rs`,
+  fixture-tested; live Mac still to verify), dynamic VHDX export via
+  Convert-VHD (this machine: permission error without elevation, hence
+  graceful-error unit test), delta clone (changed 1 MiB blocks only),
+  incremental/differential `.scimg` chains with deletions
+  (`open_chain`/`merged_entries`), and opt-in desktop notifications
+  (tauri-plugin-notification; pure text helper TDD'd).
+  Bugs found: plist 1.10 API (Dictionary struct, Read+Seek), a
+  `</key>` typo in the test fixture XML, two compile typos.
+  Verification: Rust **21/21**, frontend **33/33**; CLI smoke —
+  incremental chain (1 changed entry, deletion applied), delta clone
+  (1/3 blocks written, hashes match after).

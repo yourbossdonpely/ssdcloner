@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupHealth, isScheduleDue, planRetention, type BackupJob } from "./backupJob";
+import { backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob } from "./backupJob";
 
 const day = 24 * 60 * 60 * 1000;
 const now = new Date("2026-12-10T12:00:00Z").getTime();
@@ -34,6 +34,19 @@ describe("backupHealth", () => {
 
   it("needs attention when the last success is older than 7 days", () => {
     expect(backupHealth([job(8, "succeeded")], now).level).toBe("attention");
+  });
+});
+
+describe("completionNotification", () => {
+  it("reports success with the job name", () => {
+    const n = completionNotification("Documents", true);
+    expect(n.title).toMatch(/complete/i);
+    expect(n.body).toContain("Documents");
+  });
+  it("reports failure distinctly", () => {
+    const n = completionNotification("System image", false);
+    expect(n.title).toMatch(/failed/i);
+    expect(n.body).toContain("System image");
   });
 });
 

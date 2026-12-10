@@ -51,6 +51,15 @@ pub struct ImageHeader {
     pub encrypted: bool,
     pub salt_hex: Option<String>,
     pub entries: Vec<ImageEntry>,
+    /// Base image this incremental/differential image chains onto (path as given at creation).
+    #[serde(default)]
+    pub base: Option<String>,
+    /// True when this image only holds changes relative to `base`.
+    #[serde(default)]
+    pub incremental: bool,
+    /// File entries present in the base but deleted at this point in the chain.
+    #[serde(default)]
+    pub deleted: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -62,6 +71,13 @@ pub struct CreateImageRequest {
     pub compression: String,
     pub password: Option<String>,
     pub split_mb: u64,
+    /// "full" (default) | "incremental" | "differential"
+    #[serde(default)]
+    pub mode: String,
+    /// Base image path (required for incremental/differential). Chain members
+    /// should share the same password so one password unlocks the whole chain.
+    #[serde(default)]
+    pub base_image: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +105,9 @@ pub struct ExtractSummary {
     pub written: usize,
     pub skipped_existing: usize,
     pub bytes_written: u64,
+    /// Files removed at the target by incremental-chain deletions.
+    #[serde(default)]
+    pub deleted: usize,
 }
 
 fn compression_level(name: &str) -> Result<Option<u32>, String> {
@@ -261,6 +280,63 @@ pub fn open_image(path: &str) -> Result<OpenedImage, String> {
     Ok(OpenedImage { header, parts, data_start: 12 + header_len as u64 })
 }
 
+/// Open an image plus its whole base chain: [this image, base, base's base, …].
+pub fn open_chain(path: &str) -> Result<Vec<OpenedImage>, String> {
+    let mut chain = Vec::new();
+    let mut current = path.to_string();
+    for _ in 0..32 {
+        let opened = open_image(&current)?;
+        let base = opened.header.base.clone();
+        let first_part = opened.parts.first().cloned().unwrap_or_else(|| PathBuf::from(&current));
+        chain.push(opened);
+        let Some(base_ref) = base else { break };
+        // Resolve relative base paths next to the current image first.
+        let as_is = PathBuf::from(&base_ref);
+        if as_is.exists() {
+            current = base_ref;
+        } else if let Some(dir) = first_part.parent() {
+            current = dir.join(&base_ref).to_string_lossy().to_string();
+        } else {
+            current = base_ref;
+        }
+    }
+    Ok(chain)
+}
+
+/// Merge chain entries oldest→newest: newer layers override same-path older
+/// entries; layer deletions remove paths (a later re-add clears the deletion).
+/// Returns (layer_index, entry) pairs sorted by path, plus the deleted path set.
+pub fn merged_entries(chain: &[OpenedImage]) -> (Vec<(usize, ImageEntry)>, Vec<String>) {
+    let mut map: std::collections::BTreeMap<String, (usize, ImageEntry)> = std::collections::BTreeMap::new();
+    let mut deleted: Vec<String> = Vec::new();
+    for layer_idx in (0..chain.len()).rev() {
+        let header = &chain[layer_idx].header;
+        for d in &header.deleted {
+            map.remove(d);
+            if !deleted.contains(d) {
+                deleted.push(d.clone());
+            }
+        }
+        for entry in &header.entries {
+            deleted.retain(|d| d != &entry.path);
+            map.insert(entry.path.clone(), (layer_idx, entry.clone()));
+        }
+    }
+    (map.into_values().collect(), deleted)
+}
+
+/// Merged listing of a whole chain (newest wins), for browse/list UIs.
+pub fn list_image_chain(path: &str) -> Result<ImageHeader, String> {
+    let chain = open_chain(path)?;
+    let (merged, deleted) = merged_entries(&chain);
+    let mut header = chain[0].header.clone();
+    header.entries = merged.into_iter().map(|(_, e)| e).collect();
+    header.deleted = deleted;
+    // Entries live in different layers; callers needing bytes must use the
+    // chain-aware verify/extract functions in this module.
+    Ok(header)
+}
+
 fn image_key(header: &ImageHeader, password: Option<&str>) -> Result<Option<[u8; 32]>, String> {
     if !header.encrypted {
         return Ok(None);
@@ -324,7 +400,43 @@ pub fn create_image(req: CreateImageRequest) -> Result<ImageSummary, String> {
     for raw in &req.raw_sources {
         inputs.push((raw.clone(), "raw".to_string(), PathBuf::from(raw)));
     }
-    if inputs.is_empty() {
+
+    // Incremental/differential: keep only files changed vs the base chain,
+    // and record base files that no longer exist as deletions.
+    // Raw device entries always stay (a raw snapshot is inherently full).
+    let mode_lower = req.mode.to_lowercase();
+    let incremental = mode_lower == "incremental" || mode_lower == "differential";
+    let (mut header_base, mut header_deleted): (Option<String>, Vec<String>) = (None, Vec::new());
+    if incremental {
+        let base_path = req.base_image.clone().unwrap_or_default();
+        if base_path.is_empty() {
+            return Err(format!("{mode_lower} image backup requires a base image (--base / base image field)."));
+        }
+        header_base = Some(base_path.clone());
+        let chain = open_chain(&base_path)?;
+        let (merged, _) = merged_entries(&chain);
+        let base_map: std::collections::HashMap<String, ImageEntry> =
+            merged.into_iter().map(|(_, e)| (e.path.clone(), e)).collect();
+        let current_paths: Vec<String> = inputs.iter().map(|(p, _, _)| p.clone()).collect();
+        inputs.retain(|(entry_path, kind, source_path)| {
+            if kind == "raw" {
+                return true;
+            }
+            match base_map.get(entry_path) {
+                None => true,
+                Some(prev) => {
+                    let meta_len = std::fs::metadata(source_path).map(|m| m.len()).unwrap_or(0);
+                    prev.size != meta_len || prev.mtime_ms != mtime_ms(source_path)
+                }
+            }
+        });
+        header_deleted = base_map
+            .values()
+            .filter(|e| e.kind == "file" && !current_paths.contains(&e.path))
+            .map(|e| e.path.clone())
+            .collect();
+    }
+    if inputs.is_empty() && !incremental {
         return Err("Nothing to back up: no source files or disks selected.".to_string());
     }
 
@@ -380,6 +492,9 @@ pub fn create_image(req: CreateImageRequest) -> Result<ImageSummary, String> {
         encrypted: key.is_some(),
         salt_hex,
         entries,
+        base: header_base,
+        incremental,
+        deleted: header_deleted,
     };
     let header_bytes = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
 
@@ -444,14 +559,18 @@ fn split_file(path: &Path, part_size: u64) -> Result<Vec<String>, String> {
 }
 
 pub fn verify_image(path: &str, password: Option<&str>) -> Result<ImageVerifyReport, String> {
-    let img = open_image(path)?;
-    let key = image_key(&img.header, password)?;
+    let chain = open_chain(path)?;
+    let (merged, _) = merged_entries(&chain);
+    let mut keys: std::collections::HashMap<usize, Option<[u8; 32]>> = std::collections::HashMap::new();
     let mut ok = 0usize;
     let mut failed = Vec::new();
     let mut bytes_checked: u64 = 0;
-    for entry in &img.header.entries {
-        let result = entry_plain_chunks(&img, entry, key.as_ref());
-        match result {
+    for (layer_idx, entry) in &merged {
+        if !keys.contains_key(layer_idx) {
+            keys.insert(*layer_idx, image_key(&chain[*layer_idx].header, password)?);
+        }
+        let key = &keys[layer_idx];
+        match entry_plain_chunks(&chain[*layer_idx], entry, key.as_ref()) {
             Ok(chunks) => {
                 let mut hasher = Sha256::new();
                 let mut len: u64 = 0;
@@ -469,7 +588,7 @@ pub fn verify_image(path: &str, password: Option<&str>) -> Result<ImageVerifyRep
             Err(_) => failed.push(entry.path.clone()),
         }
     }
-    Ok(ImageVerifyReport { entries: img.header.entries.len(), ok_entries: ok, failed_entries: failed, bytes_checked })
+    Ok(ImageVerifyReport { entries: merged.len(), ok_entries: ok, failed_entries: failed, bytes_checked })
 }
 
 fn sanitized(entry_path: &str) -> String {
@@ -480,16 +599,21 @@ fn sanitized(entry_path: &str) -> String {
 }
 
 pub fn extract_image(path: &str, password: Option<&str>, target_dir: &str, only_entry: Option<&str>, overwrite: bool) -> Result<ExtractSummary, String> {
-    let img = open_image(path)?;
-    let key = image_key(&img.header, password)?;
+    let chain = open_chain(path)?;
+    let (merged, deleted_paths) = merged_entries(&chain);
+    let mut keys: std::collections::HashMap<usize, Option<[u8; 32]>> = std::collections::HashMap::new();
     let target_root = PathBuf::from(target_dir);
     let (mut written, mut skipped, mut bytes_written) = (0usize, 0usize, 0u64);
-    for entry in &img.header.entries {
+    for (layer_idx, entry) in &merged {
         if let Some(only) = only_entry {
             if entry.path != only {
                 continue;
             }
         }
+        if !keys.contains_key(layer_idx) {
+            keys.insert(*layer_idx, image_key(&chain[*layer_idx].header, password)?);
+        }
+        let key = &keys[layer_idx];
         let rel = if entry.kind == "raw" {
             format!("raw_{}", sanitized(&entry.path))
         } else {
@@ -500,7 +624,7 @@ pub fn extract_image(path: &str, password: Option<&str>, target_dir: &str, only_
             skipped += 1;
             continue;
         }
-        let chunks = entry_plain_chunks(&img, entry, key.as_ref())
+        let chunks = entry_plain_chunks(&chain[*layer_idx], entry, key.as_ref())
             .map_err(|e| format!("Cannot read entry {}: {e}", entry.path))?;
         // Verify hash before writing anything for this entry.
         let mut hasher = Sha256::new();
@@ -521,17 +645,28 @@ pub fn extract_image(path: &str, password: Option<&str>, target_dir: &str, only_
         f.flush().map_err(|e| e.to_string())?;
         written += 1;
     }
-    Ok(ExtractSummary { written, skipped_existing: skipped, bytes_written })
+    // Apply incremental deletions (only on a full-chain restore, not single-entry extracts).
+    let mut deleted = 0usize;
+    if only_entry.is_none() {
+        for rel in &deleted_paths {
+            let dest = target_root.join(rel);
+            if dest.is_file() && std::fs::remove_file(&dest).is_ok() {
+                deleted += 1;
+            }
+        }
+    }
+    Ok(ExtractSummary { written, skipped_existing: skipped, bytes_written, deleted })
 }
 
 /// Restore one raw entry (whole disk / partition image) onto a target
 /// file or device path. Caller must have confirmed the overwrite.
 pub fn restore_raw_entry(path: &str, password: Option<&str>, entry_path: &str, target_path: &str) -> Result<u64, String> {
-    let img = open_image(path)?;
-    let key = image_key(&img.header, password)?;
-    let entry = img.header.entries.iter().find(|e| e.path == entry_path)
-        .ok_or_else(|| format!("Entry {} not found in image.", entry_path))?;
-    let chunks = entry_plain_chunks(&img, entry, key.as_ref())?;
+    let chain = open_chain(path)?;
+    let (merged, _) = merged_entries(&chain);
+    let (layer_idx, entry) = merged.iter().find(|(_, e)| e.path == entry_path)
+        .ok_or_else(|| format!("Entry {} not found in image chain.", entry_path))?;
+    let key = image_key(&chain[*layer_idx].header, password)?;
+    let chunks = entry_plain_chunks(&chain[*layer_idx], entry, key.as_ref())?;
     let mut hasher = Sha256::new();
     for c in &chunks {
         hasher.update(c);
@@ -594,7 +729,7 @@ mod tests {
             dest: img.to_string_lossy().to_string(),
             compression: "none".into(),
             password: None,
-            split_mb: 0,
+            split_mb: 0, mode: "full".into(), base_image: None,
         }).unwrap();
         assert_eq!(summary.entries, 2);
         let report = verify_image(img.to_str().unwrap(), None).unwrap();
@@ -619,7 +754,7 @@ mod tests {
             dest: img.to_string_lossy().to_string(),
             compression: "standard".into(),
             password: Some("secret123".into()),
-            split_mb: 1,
+            split_mb: 1, mode: "full".into(), base_image: None,
         }).unwrap();
         assert!(summary.parts.len() >= 2, "expected split parts, got {:?}", summary.parts);
         // Wrong password: every entry fails decryption (report, not panic).
@@ -645,7 +780,7 @@ mod tests {
             dest: img.to_string_lossy().to_string(),
             compression: "none".into(),
             password: None,
-            split_mb: 0,
+            split_mb: 0, mode: "full".into(), base_image: None,
         }).unwrap();
         let mut bytes = std::fs::read(&img).unwrap();
         let mid = bytes.len() / 2;
@@ -653,6 +788,57 @@ mod tests {
         std::fs::write(&img, &bytes).unwrap();
         let report = verify_image(img.to_str().unwrap(), None).unwrap();
         assert!(report.ok_entries < report.entries, "tampered image must not verify cleanly");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incremental_chain_roundtrip_with_deletion() {
+        let dir = test_dir("inc");
+        let src = dir.join("payload");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.txt"), "version one").unwrap();
+        std::fs::write(src.join("b.txt"), "unchanged").unwrap();
+        std::fs::write(src.join("del.txt"), "to be deleted").unwrap();
+        let base = dir.join("base.scimg");
+        create_image(CreateImageRequest {
+            sources: vec![src.to_string_lossy().to_string()], raw_sources: vec![],
+            dest: base.to_string_lossy().to_string(), compression: "none".into(),
+            password: None, split_mb: 0, mode: "full".into(), base_image: None,
+        }).unwrap();
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::fs::write(src.join("a.txt"), "version two is longer").unwrap();
+        std::fs::remove_file(src.join("del.txt")).unwrap();
+
+        let inc = dir.join("inc.scimg");
+        create_image(CreateImageRequest {
+            sources: vec![src.to_string_lossy().to_string()], raw_sources: vec![],
+            dest: inc.to_string_lossy().to_string(), compression: "none".into(),
+            password: None, split_mb: 0, mode: "incremental".into(),
+            base_image: Some(base.to_string_lossy().to_string()),
+        }).unwrap();
+
+        // Incremental image itself holds only the changed file.
+        let inc_header = open_image(inc.to_str().unwrap()).unwrap().header;
+        assert!(inc_header.incremental);
+        assert_eq!(inc_header.entries.len(), 1);
+        assert_eq!(inc_header.entries[0].path, "payload/a.txt");
+        assert_eq!(inc_header.deleted, vec!["payload/del.txt".to_string()]);
+
+        // Chain verifies as the merged set (a + b), deletions excluded.
+        let report = verify_image(inc.to_str().unwrap(), None).unwrap();
+        assert_eq!(report.entries, 2);
+        assert_eq!(report.ok_entries, 2);
+
+        // Restore base, then chain-restore over it: deletion must apply.
+        let out = dir.join("out");
+        extract_image(base.to_str().unwrap(), None, out.to_str().unwrap(), None, false).unwrap();
+        assert!(out.join("payload").join("del.txt").exists());
+        let ex = extract_image(inc.to_str().unwrap(), None, out.to_str().unwrap(), None, true).unwrap();
+        assert_eq!(ex.deleted, 1);
+        assert_eq!(std::fs::read_to_string(out.join("payload").join("a.txt")).unwrap(), "version two is longer");
+        assert_eq!(std::fs::read_to_string(out.join("payload").join("b.txt")).unwrap(), "unchanged");
+        assert!(!out.join("payload").join("del.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -667,7 +853,7 @@ mod tests {
             dest: img.to_string_lossy().to_string(),
             compression: "fast".into(),
             password: None,
-            split_mb: 0,
+            split_mb: 0, mode: "full".into(), base_image: None,
         }).unwrap();
         let opened = open_image(img.to_str().unwrap()).unwrap();
         assert_eq!(opened.header.entries.len(), 2);

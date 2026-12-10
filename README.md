@@ -42,7 +42,7 @@ status table above for what is working today vs Phase 2.
 | Feature | Status |
 | --- | --- |
 | Home dashboard (backup health, run-now, action cards) | ✅ Implemented |
-| Disk / partition enumeration (Windows `Get-Disk`, Linux `lsblk`) | ✅ Implemented (macOS enumeration 🔶) |
+| Disk / partition enumeration (Windows `Get-Disk`, Linux `lsblk`, macOS `diskutil`) | ✅ Implemented (macOS live-device test pending) |
 | File & folder backup (full / incremental / differential, SHA-256 manifest) | ✅ Implemented + tested |
 | Disk / partition / system image backup (`.scimg`, compression, AES-256 encryption, splitting) | ✅ Implemented + tested |
 | Restore files from a backup manifest (with checksum verification) | ✅ Implemented + tested |
@@ -54,7 +54,12 @@ status table above for what is working today vs Phase 2.
 | Scheduling & retention (incl. remove-old-when-low) | ✅ In-app scheduler (while app open) + retention logic, tested |
 | Templates, image protection (read-only lock), reports/export | ✅ Implemented |
 | Recovery kit builder (portable app copy + manifest + WinPE/ADK guidance & detection) | ✅ Implemented |
-| Export disk to fixed VHD | ✅ Implemented + tested (VHDX 🔶) |
+| Export disk to fixed VHD | ✅ Implemented + tested |
+| Export disk to dynamic VHDX (Windows Convert-VHD / Linux qemu-img) | ✅ Implemented (elevation required on Windows; graceful error otherwise) |
+| Desktop notifications on job completion (opt-in, Settings) | ✅ Implemented + tested |
+| Disk enumeration on macOS (`diskutil list -plist` parser) | ✅ Parser implemented + unit-tested with fixture (live Mac test pending) |
+| Delta (changed-block) clone | ✅ Implemented + tested |
+| Incremental/differential `.scimg` image chains (with deletions) | ✅ Implemented + tested |
 | CLI (`ssdcloner-cli`: list-disks, backup, image create/verify/restore, clone) | ✅ Implemented + smoke-tested |
 | Network/cloud-folder destinations (SMB path, OneDrive/Google Drive sync folder as destination) | ✅ Works as destination path; native cloud-provider APIs 🔶 |
 | In-app updates (check → download → install, Tauri updater plugin) | ✅ Automatic on launch + every 6h (Settings toggle); needs one-time maintainer signing key, zero effort for users |

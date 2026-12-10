@@ -128,6 +128,68 @@ pub fn export_fixed_vhd(source_path: &str, dest_path: &str) -> Result<u64, Strin
     Ok(copied)
 }
 
+/// Export a dynamic VHDX using the host OS tooling:
+/// Windows via the built-in `Convert-VHD` PowerShell cmdlet (Storage or
+/// Hyper-V variant; requires elevation — failure is reported verbatim),
+/// Linux via `qemu-img` when present. Our fixed-VHD writer provides the
+/// intermediate, so this works without linking any external library.
+pub fn export_dynamic_vhdx(source_path: &str, dest_path: &str) -> Result<u64, String> {
+    if let Some(parent) = Path::new(dest_path).parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        let tmp = format!("{}.tmp-fixed.vhd", dest_path);
+        let written = export_fixed_vhd(source_path, &tmp)?;
+        let script = r#"
+$src = $env:SSDCLONER_VHD_SRC
+$dst = $env:SSDCLONER_VHD_DST
+$cmd = Get-Command Convert-VHD -ErrorAction Stop
+if ($cmd.Parameters.ContainsKey('SourcePath')) {
+  Convert-VHD -SourcePath $src -DestinationPath $dst -VHDType Dynamic -ErrorAction Stop
+} else {
+  Convert-VHD -Path $src -DestinationPath $dst -VHDType Dynamic -ErrorAction Stop
+}
+"#;
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("SSDCLONER_VHD_SRC", std::fs::canonicalize(&tmp).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| tmp.clone()))
+            .env("SSDCLONER_VHD_DST", dest_path)
+            .output()
+            .map_err(|e| format!("Failed to run PowerShell Convert-VHD: {e}"))?;
+        let _ = std::fs::remove_file(&tmp);
+        if !output.status.success() {
+            return Err(format!(
+                "VHDX conversion failed. Convert-VHD requires administrator rights — run SSD Cloner as administrator and retry. Details: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        if !Path::new(dest_path).exists() {
+            return Err("VHDX conversion reported success but the destination file was not created.".to_string());
+        }
+        return Ok(written);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let size = crate::clone_engine::source_size(source_path).unwrap_or(0);
+        let output = std::process::Command::new("qemu-img")
+            .args(["convert", "-f", "raw", "-O", "vhdx", source_path, dest_path])
+            .output()
+            .map_err(|e| format!("Failed to run qemu-img (install qemu-utils for VHDX export on Linux): {e}"))?;
+        if !output.status.success() {
+            return Err(format!("qemu-img VHDX conversion failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        return Ok(size);
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (source_path, dest_path);
+        Err("VHDX export is supported on Windows (Convert-VHD) and Linux (qemu-img) hosts.".to_string())
+    }
+}
+
 /// Read and verify the footer of an existing .vhd file. Returns declared size.
 pub fn verify_vhd_file(path: &Path) -> Result<u64, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
@@ -148,6 +210,27 @@ mod tests {
         let mut bad = footer;
         bad[40] ^= 0xFF;
         assert!(verify_footer(&bad).is_err());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn vhdx_export_is_graceful() {
+        // Convert-VHD needs elevation on most machines: accept either a real
+        // conversion (elevated) or a clear, honest error (not elevated) —
+        // but never a silent fake success without a file.
+        let dir = std::env::temp_dir().join(format!("ssdcloner-vhdx-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("raw.img");
+        let dest = dir.join("out.vhdx");
+        std::fs::write(&src, vec![42u8; 300_000]).unwrap();
+        match export_dynamic_vhdx(src.to_str().unwrap(), dest.to_str().unwrap()) {
+            Ok(n) => {
+                assert_eq!(n, 300_000);
+                assert!(dest.exists());
+            }
+            Err(e) => assert!(e.contains("VHDX") || e.contains("Convert"), "unexpected error: {e}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

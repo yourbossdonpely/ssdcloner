@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import { formatBytes, formatPercent } from "./lib/format";
 import { validateClonePlan, type DiskInfo } from "./lib/clonePlan";
-import { backupHealth, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
+import { backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
 import { isUpdateAvailable } from "./lib/updater";
 
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
@@ -21,6 +21,19 @@ function devicePathForDisk(id: string): string {
   const platform = navigator.platform.toLowerCase();
   if (platform.includes("win")) return `\\\\.\\PhysicalDrive${id}`;
   return `/dev/${id}`;
+}
+
+const NOTIFICATIONS_KEY = "ssdcloner.notifications";
+
+/** Send a desktop notification on job completion (only when the user enabled it in Settings). */
+async function notifyCompletion(jobName: string, ok: boolean) {
+  try {
+    if (localStorage.getItem(NOTIFICATIONS_KEY) !== "on") return;
+    const { isPermissionGranted, requestPermission, sendNotification } = await import("@tauri-apps/plugin-notification");
+    let granted = await isPermissionGranted();
+    if (!granted) granted = (await requestPermission()) === "granted";
+    if (granted) sendNotification(completionNotification(jobName, ok));
+  } catch { /* notifications unavailable (browser preview / denied) — in-app notice still shows */ }
 }
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -139,8 +152,10 @@ export default function App() {
           }, ...prev]);
           setTemplates((prev) => prev.map((x) => x.name === t.name && x.dest === t.dest ? { ...x, lastRunAt: new Date().toISOString() } : x));
           setNotice(`Scheduled backup "${t.name}" finished.`);
+          void notifyCompletion(t.name, true);
         } catch {
           setNotice(`Scheduled backup "${t.name}" could not run (desktop host or destination unavailable).`);
+          void notifyCompletion(t.name, false);
         }
       }
       running = false;
@@ -303,6 +318,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   const [password, setPassword] = useState("");
   const [splitMb, setSplitMb] = useState(0);
   const [schedule, setSchedule] = useState<Schedule>("manual");
+  const [baseImage, setBaseImage] = useState(() => jobs.find((j) => j.manifestPath)?.manifestPath ?? "");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string>("");
 
@@ -342,8 +358,10 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         });
         setResult(`Backup complete: ${summary.filesCopied} file(s) copied (${formatBytes(summary.bytesCopied)}), ${summary.filesSkipped} unchanged skipped. Manifest: ${summary.manifestPath}`);
         setNotice("File backup finished.");
+        void notifyCompletion(name, true);
       } catch (e) {
         setResult(`Backup failed: ${String(e)}. File operations need the desktop app (npm run tauri dev / installed build).`);
+        void notifyCompletion(name, false);
       } finally { setBusy(false); }
       return;
     }
@@ -353,6 +371,10 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
     const imagePath = destTrimmed.toLowerCase().endsWith(".scimg")
       ? destTrimmed
       : `${destTrimmed.replace(/[\\/]+$/, "")}/backup-${Date.now()}.scimg`;
+    if (mode !== "full" && !baseImage.trim()) {
+      setResult(`${mode} image backup needs a base image to chain onto — enter its path below (any .part file works), or switch Mode to Full.`);
+      return;
+    }
     let rawSources: string[] = [];
     if (scope === "disk") {
       if (selectedDisks.length === 0) { setResult("Select at least one source disk."); return; }
@@ -371,7 +393,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
     try {
       const summary = await callHost<{ parts: string[]; entries: number; bytesPlain: number; bytesStored: number }>(
         "create_image_cmd",
-        { req: { sources: scope === "files" ? sources : [], rawSources, dest: imagePath, compression, password: password || null, splitMb } },
+        { req: { sources: scope === "files" ? sources : [], rawSources, dest: imagePath, compression, password: password || null, splitMb, mode, baseImage: baseImage.trim() || null } },
       );
       addJob({
         id: `job-${Date.now()}`, name, scope, mode, status: "succeeded", destPath: imagePath,
@@ -385,8 +407,10 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         (mode !== "full" ? " Note: image backup is a full snapshot; incremental/differential applies to file backup manifests." : ""),
       );
       setNotice("Image backup finished.");
+      void notifyCompletion(name, true);
     } catch (e) {
       setResult(`Image backup failed: ${String(e)}. Disk/partition imaging usually needs administrator/root rights so the raw device can be read.`);
+      void notifyCompletion(name, false);
     } finally { setBusy(false); }
   }
 
@@ -416,6 +440,11 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
           </select>
         </label>
         <label>Task name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Documents weekly" /></label>
+        {mode !== "full" && (
+          <label>Base image (incremental/differential chains onto this; use the same password as the base)
+            <input value={baseImage} onChange={(e) => setBaseImage(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg" />
+          </label>
+        )}
         <label>Destination folder<input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup" /></label>
         <label>Compression (image backup)
           <select value={compression} onChange={(e) => setCompression(e.target.value as typeof compression)}>
@@ -634,6 +663,7 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
   const [dstId, setDstId] = useState(disks[1]?.id ?? "");
   const [confirm, setConfirm] = useState(false);
   const [cloneMode, setCloneMode] = useState<"disk" | "partition">("disk");
+  const [delta, setDelta] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [srcPart, setSrcPart] = useState("");
   const [dstPart, setDstPart] = useState("");
@@ -659,17 +689,29 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
     try {
       if (cloneMode === "partition") {
         if (!srcPart || !dstPart || srcPart === dstPart) { setResult("Choose two different source and target partitions."); return; }
-        const n = await callHost<number>("clone_partition", { sourceDevice: srcPart, targetDevice: dstPart, confirm: confirmText });
-        setResult(`Partition cloned: ${formatBytes(n)} copied (${srcPart} → ${dstPart}).`);
+        const r = await callHost<number | { bytesCopied: number; blocksTotal: number; blocksCopied: number; blocksSkippedUnchanged: number }>(
+          "clone_partition", { sourceDevice: srcPart, targetDevice: dstPart, confirm: confirmText, delta });
+        setResult(typeof r === "number"
+          ? `Partition cloned: ${formatBytes(r)} copied (${srcPart} → ${dstPart}).`
+          : `Delta partition clone: ${formatBytes(r.bytesCopied)} copied, ${r.blocksCopied}/${r.blocksTotal} blocks written (${r.blocksSkippedUnchanged} unchanged skipped).`);
         setNotice("Partition clone finished.");
+        void notifyCompletion("Partition clone", true);
         return;
       }
       if (!source || !target) return;
-      const n = await callHost<number>("execute_disk_clone", { source, target, confirm: confirmText });
-      setResult(`Disk cloned: ${formatBytes(n)} copied (${source.name} → ${target.name}). Verify the target boots / check its partitions before trusting it.`);
+      if (delta) {
+        const s = await callHost<{ bytesCopied: number; blocksTotal: number; blocksCopied: number; blocksSkippedUnchanged: number }>(
+          "clone_disk_delta", { source, target, confirm: confirmText });
+        setResult(`Delta disk clone: ${formatBytes(s.bytesCopied)} copied, ${s.blocksCopied}/${s.blocksTotal} blocks written (${s.blocksSkippedUnchanged} unchanged blocks skipped). ${source.name} → ${target.name}.`);
+      } else {
+        const n = await callHost<number>("execute_disk_clone", { source, target, confirm: confirmText });
+        setResult(`Disk cloned: ${formatBytes(n)} copied (${source.name} → ${target.name}). Verify the target boots / check its partitions before trusting it.`);
+      }
       setNotice("Disk clone finished.");
+      void notifyCompletion("Disk clone", true);
     } catch (e) {
       setResult(`Clone failed: ${String(e)}. Physical disks need administrator/root rights; nothing shows as success unless every byte was written.`);
+      void notifyCompletion(cloneMode === "partition" ? "Partition clone" : "Disk clone", false);
     } finally { setBusy(false); }
   }
 
@@ -715,6 +757,7 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
         <div className="result-box ok">Plan passes all safety checks: different disks, target capacity sufficient, target is not the running system disk.</div>
       ) : null)}
       <label className="checkline"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I understand the target will be overwritten</label>
+      <label className="checkline"><input type="checkbox" checked={delta} onChange={(e) => setDelta(e.target.checked)} /> Delta clone — only write changed blocks (much faster for repeat clones onto the same target)</label>
       <label>Type CLONE to confirm<input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" /></label>
       <div className="row">
         <button className="btn-ghost" onClick={dryRun}>Dry-run plan</button>
@@ -812,6 +855,7 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
   const [protectPath, setProtectPath] = useState("");
   const [vhdDiskId, setVhdDiskId] = useState(disks[0]?.id ?? "");
   const [vhdDest, setVhdDest] = useState("");
+  const [vhdxDest, setVhdxDest] = useState("");
   const [result, setResult] = useState("");
   const [keepAtLeast, setKeepAtLeast] = useState(2);
   const [incomingGiB, setIncomingGiB] = useState(5);
@@ -831,6 +875,14 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
       setResult(`Fixed VHD written to ${vhdDest.trim()}: ${formatBytes(n)} raw bytes + footer. Mountable as a virtual disk by Windows/Hyper-V tooling.`);
       setNotice("VHD export finished.");
     } catch (e) { setResult(`VHD export failed: ${String(e)} (administrator rights are required to read a physical disk)`); }
+  }
+
+  async function exportVhdx() {
+    try {
+      const n = await callHost<number>("export_vhdx_from_disk", { diskId: vhdDiskId, destPath: vhdxDest.trim() });
+      setResult(`Dynamic VHDX written to ${vhdxDest.trim()}: ${formatBytes(n)} raw bytes (sparse — the file itself grows only as blocks are used).`);
+      setNotice("VHDX export finished.");
+    } catch (e) { setResult(`VHDX export failed: ${String(e)}`); }
   }
 
   const deletable = planRetention(jobs, { keepAtLeast, destFreeBytes: freeGiB * GB, incomingBytes: incomingGiB * GB });
@@ -881,6 +933,9 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
         </label>
         <label>Destination .vhd path<input value={vhdDest} onChange={(e) => setVhdDest(e.target.value)} placeholder="D:\Images\disk0.vhd" /></label>
         <div className="row"><button className="btn-ghost" disabled={!vhdDest.trim() || !vhdDiskId} onClick={exportVhd}>Export fixed VHD</button></div>
+        <label>Destination .vhdx path (dynamic — uses Windows Convert-VHD, administrator required)
+          <input value={vhdxDest} onChange={(e) => setVhdxDest(e.target.value)} placeholder="D:\Images\disk0.vhdx" /></label>
+        <div className="row"><button className="btn-ghost" disabled={!vhdxDest.trim() || !vhdDiskId} onClick={exportVhdx}>Export dynamic VHDX</button></div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
     </>
@@ -891,6 +946,25 @@ function SettingsPage({ setNotice }: { setNotice: (s: string) => void }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(autoUpdateEnabled());
+  const [notificationsOn, setNotificationsOn] = useState(() => { try { return localStorage.getItem(NOTIFICATIONS_KEY) === "on"; } catch { return false; } });
+
+  async function toggleNotifications(on: boolean) {
+    setNotificationsOn(on);
+    try { localStorage.setItem(NOTIFICATIONS_KEY, on ? "on" : "off"); } catch { /* ignore */ }
+    if (on) {
+      try {
+        const { requestPermission } = await import("@tauri-apps/plugin-notification");
+        const perm = await requestPermission();
+        setMsg(perm === "granted"
+          ? "Desktop notifications on — you'll be notified when backups and clones finish."
+          : "Notifications permission was not granted by the OS; in-app notices still show.");
+      } catch {
+        setMsg("Desktop notifications need the installed desktop app (they are unavailable in browser preview).");
+      }
+    } else {
+      setMsg("Desktop notifications off.");
+    }
+  }
 
   function toggleAuto(on: boolean) {
     setAuto(on);
@@ -916,6 +990,11 @@ function SettingsPage({ setNotice }: { setNotice: (s: string) => void }) {
         <label className="checkline"><input type="checkbox" checked={auto} onChange={(e) => toggleAuto(e.target.checked)} /> Automatic updates (check on launch + every 6 hours)</label>
         <div className="row"><button className="btn-primary" disabled={busy} onClick={checkUpdates}>{busy ? "Checking…" : "Check for updates now"}</button></div>
         {msg && <div className="result-box" role="status">{msg}</div>}
+      </div>
+      <div className="panel">
+        <h3>Notifications</h3>
+        <label className="checkline"><input type="checkbox" checked={notificationsOn} onChange={(e) => void toggleNotifications(e.target.checked)} /> Desktop notifications when a backup or clone finishes</label>
+        <p className="muted">Uses your OS notification center. Off by default; the in-app status notice always shows regardless.</p>
       </div>
       <div className="panel">
         <h3>Theme</h3>

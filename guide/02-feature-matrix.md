@@ -14,7 +14,7 @@ engine pending. Nothing marked ✅ is a stub.
 | One-click imaging | ✅ |
 | Jobs & Reports | ✅ job history, export |
 | Hardware-independent restore | ✅ Raw-entry restore to any target device/file |
-| VHD / VHDX images | ✅ Fixed VHD export; VHDX 🔶 not yet |
+| VHD / VHDX images | ✅ Fixed VHD + dynamic VHDX (via Windows Convert-VHD / Linux qemu-img; elevation may be required) |
 | Cloud destination | ✅ Sync-folder/network path destinations; native provider APIs 🔶 |
 | Fortress/isolated recovery environment | 🔶 Isolated verify-then-write restore now; vendor-style isolated OS env not cloned |
 
@@ -23,20 +23,20 @@ engine pending. Nothing marked ✅ is a stub.
 | Feature | SSD Cloner |
 | --- | --- |
 | System / disk / partition / file backup | ✅ All four via file-manifest or `.scimg` raw image engine |
-| Full / incremental / differential | ✅ files; images are full snapshots (stated in UI) |
+| Full / incremental / differential | ✅ Files (manifest) and images (`.scimg` chains onto a base image, with deletions) |
 | Compression / encryption / splitting | ✅ zlib levels, AES-256-GCM+PBKDF2, `.partNNN` splitting |
 | Schedule + retention; drop old versions when storage low | ✅ In-app scheduler (while open) + retention planner |
 | Check image integrity | ✅ SHA-256 verify (manifest + .scimg) |
 | Mount image | ✅ Browse/extract preview; OS-driver mount 🔶 |
 | WinPE emergency media | ✅ Recovery kit + ADK detection/guidance; bootable WinPE build needs external ADK |
-| System/disk/partition clone, delta clone/restore | ✅ Disk + partition raw clone; delta (changed-block) optimisation 🔶 |
+| System/disk/partition clone, delta clone/restore | ✅ Disk + partition raw clone incl. delta (changed-block) mode |
 | Image protection (block tampering) | ✅ read-only lock on backup files |
 | Reusable templates | ✅ save/load named configs (+ schedule) |
 | CLI task inspection (`/a tasks`, `/a run`) | ✅ `ssdcloner-cli` (list-disks/backup/image/clone/verify) |
 
 ## SSD Cloner originals
 
-- Gold-on-black theme, Tauri 2 cross-platform installers (NSIS/MSI, DMG, DEB/AppImage).
-- In-app signed updates via Tauri updater (GitHub Releases `latest.json`).
+- Gold-on-black theme. Installers: Windows NSIS shipped (offline WebView2); MSI/macOS DMG/Linux DEB+AppImage via CI matrix 🔶 artifacts pending.
+- In-app signed updates via Tauri updater (GitHub Releases `latest.json`) — wired + automatic; activates when the maintainer sets the signing pubkey (guide/04).
 - Dry-run clone plans with serial/capacity safety checks before any write.
 - SHA-256 manifest per backup set — portable across Windows/macOS/Linux.

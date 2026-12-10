@@ -24,10 +24,12 @@ Commands:
   image list FILE
   image restore FILE --target DIR [--password PW] [--entry PATH] [--overwrite]
   image restore-raw FILE --entry PATH --target-device DEV --confirm CLONE [--password PW]
-  clone --source ID --target ID [--dry-run | --confirm CLONE]
-  clone-partition --source DEV --target DEV --confirm CLONE
+  clone --source ID --target ID [--dry-run | --confirm CLONE] [--delta]
+  clone-partition --source DEV --target DEV --confirm CLONE [--delta]
   vhd export-disk DISK_ID DEST.vhd
   vhd export-path SOURCE DEST.vhd
+  vhd export-vhdx-disk DISK_ID DEST.vhdx
+  vhd export-vhdx-path SOURCE DEST.vhdx
   version";
 
 fn value(args: &[String], flag: &str) -> Option<String> {
@@ -131,6 +133,8 @@ fn run() -> Result<i32, String> {
                 compression: value(&args, "--compression").unwrap_or_else(|| "none".into()),
                 password: value(&args, "--password"),
                 split_mb: value(&args, "--split").and_then(|v| v.parse().ok()).unwrap_or(0),
+                mode: value(&args, "--mode").unwrap_or_else(|| "full".into()),
+                base_image: value(&args, "--base"),
             })?;
             println!("image created: {} entr{} ({} plain -> {} stored)", summary.entries, if summary.entries == 1 { "y" } else { "ies" }, gib(summary.bytes_plain), gib(summary.bytes_stored));
             for p in &summary.parts {
@@ -186,6 +190,11 @@ fn run() -> Result<i32, String> {
                 return Ok(1);
             }
             let confirm = value(&args, "--confirm").unwrap_or_default();
+            if flag(&args, "--delta") {
+                let s = ssd_cloner_lib::do_clone_disk_delta(&source, &target, &confirm)?;
+                println!("delta clone: {} copied, {}/{} blocks written ({} unchanged skipped)", gib(s.bytes_copied), s.blocks_copied, s.blocks_total, s.blocks_skipped_unchanged);
+                return Ok(0);
+            }
             let n = ssd_cloner_lib::do_execute_disk_clone(&source, &target, &confirm)?;
             println!("cloned {} bytes: {} -> {}", n, source.name, target.name);
             Ok(0)
@@ -194,6 +203,12 @@ fn run() -> Result<i32, String> {
             let source = value(&args, "--source").ok_or("clone-partition requires --source DEV")?;
             let target = value(&args, "--target").ok_or("clone-partition requires --target DEV")?;
             let confirm = value(&args, "--confirm").unwrap_or_default();
+            if flag(&args, "--delta") {
+                clone_engine::require_confirmation(&confirm)?;
+                let s = clone_engine::clone_delta_contents(&source, &target)?;
+                println!("delta partition clone: {} copied, {}/{} blocks written", gib(s.bytes_copied), s.blocks_copied, s.blocks_total);
+                return Ok(0);
+            }
             let n = ssd_cloner_lib::do_clone_partition(&source, &target, &confirm)?;
             println!("partition cloned: {} bytes ({} -> {})", n, source, target);
             Ok(0)
@@ -215,6 +230,25 @@ fn run() -> Result<i32, String> {
             }
             let n = vhd::export_fixed_vhd(&rest[0], &rest[1])?;
             println!("fixed VHD written: {} ({} raw bytes + footer)", rest[1], gib(n));
+            Ok(0)
+        }
+        "vhd" if args.get(1).map(|s| s.as_str()) == Some("export-vhdx-disk") => {
+            let rest = positional_after(&args, "export-vhdx-disk");
+            if rest.len() < 2 {
+                return Err("usage: vhd export-vhdx-disk DISK_ID DEST.vhdx".into());
+            }
+            let src = clone_engine::resolve_disk_device(&rest[0]);
+            let n = vhd::export_dynamic_vhdx(&src, &rest[1])?;
+            println!("dynamic VHDX written: {} ({} raw bytes)", rest[1], gib(n));
+            Ok(0)
+        }
+        "vhd" if args.get(1).map(|s| s.as_str()) == Some("export-vhdx-path") => {
+            let rest = positional_after(&args, "export-vhdx-path");
+            if rest.len() < 2 {
+                return Err("usage: vhd export-vhdx-path SOURCE DEST.vhdx".into());
+            }
+            let n = vhd::export_dynamic_vhdx(&rest[0], &rest[1])?;
+            println!("dynamic VHDX written: {} ({} raw bytes)", rest[1], gib(n));
             Ok(0)
         }
         _ => {
