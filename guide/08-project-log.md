@@ -93,3 +93,7 @@
 - Installer build #1 failed: adding `src/bin/ssdcloner-cli.rs` made the
   main binary ambiguous — fixed with `default-run = "ssd-cloner"` in
   Cargo.toml; rebuilt.
+- Installer build #2 succeeded: `SSD Cloner by Don PELY_0.1.0_x64-setup.exe`
+  (287.24 MiB, offline WebView2 embedded) attached to GitHub Release
+  v0.1.0. NSIS is per-user (`currentUser`) — normal setup flow, no
+  prerequisites, works fully offline.
