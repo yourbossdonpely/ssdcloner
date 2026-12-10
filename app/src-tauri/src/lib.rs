@@ -1,0 +1,554 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use tauri::Manager;
+
+// ---------- shared types (mirror src/lib/*.ts) ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartitionInfo {
+    pub name: String,
+    pub size_bytes: u64,
+    pub free_bytes: u64,
+    pub drive_letter: Option<String>,
+    pub is_system: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskInfo {
+    pub id: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub used_bytes: u64,
+    pub is_system: bool,
+    pub serial: Option<String>,
+    pub partitions: Vec<PartitionInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestEntry {
+    pub relative_path: String,
+    pub size: u64,
+    pub mtime_ms: i64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub app: String,
+    pub version: String,
+    pub created_at_ms: i64,
+    pub mode: String,
+    pub entries: Vec<ManifestEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSummary {
+    pub files_copied: usize,
+    pub files_skipped: usize,
+    pub bytes_copied: u64,
+    pub manifest_path: String,
+    pub dest: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyReport {
+    pub checked: usize,
+    pub ok: usize,
+    pub missing: Vec<String>,
+    pub mismatched: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreSummary {
+    pub restored: usize,
+    pub skipped_existing: usize,
+}
+
+// ---------- pure safety/decision logic (unit-tested) ----------
+
+/// Clone-plan safety rules. Keep in sync with `validateClonePlan` in src/lib/clonePlan.ts.
+pub fn validate_clone_plan(source: &DiskInfo, target: &DiskInfo) -> Vec<String> {
+    let mut errors = Vec::new();
+    if source.id == target.id {
+        errors.push("Source and target are the same disk. Choose a different target disk.".to_string());
+    }
+    if target.size_bytes < source.size_bytes {
+        errors.push(format!(
+            "Target capacity is smaller than the source disk ({} < {}). A one-to-one clone needs a target at least as large as the source.",
+            target.name, source.name
+        ));
+    }
+    if target.is_system {
+        errors.push("Target is the running system disk. The OS cannot overwrite the disk it booted from.".to_string());
+    }
+    errors
+}
+
+/// Incremental/differential skip decision: unchanged means same size AND same mtime.
+pub fn is_unchanged(prev: Option<&ManifestEntry>, size: u64, mtime_ms: i64) -> bool {
+    match prev {
+        Some(e) => e.size == size && e.mtime_ms == mtime_ms,
+        None => false,
+    }
+}
+
+/// True if `child` is `parent` itself or underneath it (component-aware).
+pub fn path_is_inside(parent: &Path, child: &Path) -> bool {
+    child.starts_with(parent)
+}
+
+// ---------- helpers ----------
+
+fn sha256_of_file(path: &Path) -> Result<String, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
+    sha256_of_reader(&mut file)
+}
+
+fn sha256_of_reader(reader: &mut impl Read) -> Result<String, String> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Read error: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn mtime_ms(path: &Path) -> i64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| (d.as_millis()) as i64)
+        .unwrap_or(0)
+}
+
+fn collect_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("Cannot stat {}: {e}", path.display()))?;
+    if meta.is_file() {
+        out.push(path.to_path_buf());
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| !p.is_symlink())
+            .collect();
+        entries.sort();
+        for entry in entries {
+            collect_files(&entry, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn load_manifest(path: &Path) -> Result<Manifest, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read manifest {}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("Invalid manifest {}: {e}", path.display()))
+}
+
+// ---------- commands ----------
+
+#[tauri::command]
+fn app_info() -> serde_json::Value {
+    serde_json::json!({
+        "name": "SSD Cloner by Don PELY",
+        "version": env!("CARGO_PKG_VERSION"),
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+    })
+}
+
+#[cfg(windows)]
+fn list_disks_windows() -> Result<Vec<DiskInfo>, String> {
+    let script = r#"
+$sys = $env:SystemDrive.TrimEnd(':')
+$vols = @{}
+Get-Volume -ErrorAction SilentlyContinue | ForEach-Object { if ($_.DriveLetter) { $vols[[string]$_.DriveLetter] = [uint64]$_.SizeRemaining } }
+$result = @(
+  Get-Disk | ForEach-Object {
+    $d = $_
+    $parts = @(
+      Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | ForEach-Object {
+        $letter = if ($_.DriveLetter) { [string]$_.DriveLetter } else { $null }
+        $free = if ($letter -and $vols.ContainsKey($letter)) { $vols[$letter] } else { 0 }
+        @{
+          name = [string]$_.Type
+          sizeBytes = [uint64]$_.Size
+          freeBytes = [uint64]$free
+          driveLetter = $letter
+          isSystem = ($letter -eq $sys)
+        }
+      }
+    )
+    $freeTotal = ($parts | Measure-Object -Property freeBytes -Sum).Sum
+    if ($null -eq $freeTotal) { $freeTotal = 0 }
+    @{
+      id = [string]$d.Number
+      name = [string]$d.FriendlyName
+      sizeBytes = [uint64]$d.Size
+      usedBytes = [uint64]([math]::Max(0, $d.Size - $freeTotal))
+      isSystem = @( $parts | Where-Object { $_.isSystem } ).Count -gt 0
+      serial = [string]$d.SerialNumber
+      partitions = $parts
+    }
+  }
+)
+ConvertTo-Json -InputObject $result -Depth 4
+"#;
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .map_err(|e| format!("Failed to run PowerShell Get-Disk: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "PowerShell disk enumeration failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str::<Vec<DiskInfo>>(&text)
+        .map_err(|e| format!("Cannot parse disk list: {e}. Raw: {}", &text[..text.len().min(300)]))
+}
+
+#[cfg(target_os = "linux")]
+fn parse_lsblk_size(s: &serde_json::Value) -> u64 {
+    s.as_u64().unwrap_or(0)
+}
+
+#[cfg(target_os = "linux")]
+fn list_disks_linux() -> Result<Vec<DiskInfo>, String> {
+    let output = std::process::Command::new("lsblk")
+        .args(["-J", "-b", "-o", "NAME,SIZE,TYPE,MOUNTPOINT,SERIAL"])
+        .output()
+        .map_err(|e| format!("Failed to run lsblk: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("lsblk failed: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("Cannot parse lsblk output: {e}"))?;
+    let mut disks = Vec::new();
+    if let Some(devices) = v.get("blockdevices").and_then(|b| b.as_array()) {
+        for dev in devices {
+            if dev.get("type").and_then(|t| t.as_str()) != Some("disk") {
+                continue;
+            }
+            let name = dev.get("name").and_then(|n| n.as_str()).unwrap_or("disk").to_string();
+            let mut partitions = Vec::new();
+            let mut is_system = dev.get("mountpoint").and_then(|m| m.as_str()) == Some("/");
+            if let Some(children) = dev.get("children").and_then(|c| c.as_array()) {
+                for child in children {
+                    let cname = child.get("name").and_then(|n| n.as_str()).unwrap_or("partition").to_string();
+                    let cmp = child.get("mountpoint").and_then(|m| m.as_str()).unwrap_or("");
+                    if cmp == "/" {
+                        is_system = true;
+                    }
+                    partitions.push(PartitionInfo {
+                        name: cname,
+                        size_bytes: child.get("size").map(parse_lsblk_size).unwrap_or(0),
+                        free_bytes: 0,
+                        drive_letter: None,
+                        is_system: cmp == "/",
+                    });
+                }
+            }
+            disks.push(DiskInfo {
+                id: name.clone(),
+                name,
+                size_bytes: dev.get("size").map(parse_lsblk_size).unwrap_or(0),
+                used_bytes: 0,
+                is_system,
+                serial: dev.get("serial").and_then(|s| s.as_str()).map(|s| s.to_string()),
+                partitions,
+            });
+        }
+    }
+    Ok(disks)
+}
+
+#[tauri::command]
+fn list_disks() -> Result<Vec<DiskInfo>, String> {
+    #[cfg(windows)]
+    {
+        list_disks_windows()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        list_disks_linux()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Err("Disk enumeration on macOS is Phase 2 (see guide/05-safety-disk-operations.md). File backup/restore works on macOS.".to_string())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileBackupRequest {
+    sources: Vec<String>,
+    dest: String,
+    mode: String,
+    previous_manifest: Option<String>,
+}
+
+#[tauri::command]
+fn run_file_backup(req: FileBackupRequest) -> Result<BackupSummary, String> {
+    let started = Instant::now();
+    let dest_root = PathBuf::from(&req.dest);
+    std::fs::create_dir_all(&dest_root).map_err(|e| format!("Cannot create destination {}: {e}", dest_root.display()))?;
+
+    let prev: HashMap<String, ManifestEntry> = match &req.previous_manifest {
+        Some(p) => load_manifest(Path::new(p))?.entries.into_iter().map(|e| (e.relative_path.clone(), e)).collect(),
+        None => HashMap::new(),
+    };
+
+    let mut entries: Vec<ManifestEntry> = Vec::new();
+    let (mut copied, mut skipped, mut bytes_copied) = (0usize, 0usize, 0u64);
+
+    for source_str in &req.sources {
+        let source = PathBuf::from(source_str);
+        if path_is_inside(&source, &dest_root) {
+            return Err(format!(
+                "Destination {} is inside source {}. Backing up a folder into itself would copy forever — choose a destination outside the source.",
+                dest_root.display(),
+                source.display()
+            ));
+        }
+        let leaf = source
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "backup".to_string());
+
+        let mut files = Vec::new();
+        collect_files(&source, &mut files)?;
+        for file in files {
+            let rel = if source.is_file() {
+                leaf.clone()
+            } else {
+                let inside = file.strip_prefix(&source).unwrap_or(&file);
+                format!("{}/{}", leaf, inside.to_string_lossy().replace('\\', "/"))
+            };
+            let meta = std::fs::metadata(&file).map_err(|e| format!("Cannot stat {}: {e}", file.display()))?;
+            let (size, mtime) = (meta.len(), mtime_ms(&file));
+            let target = dest_root.join(&rel);
+
+            let prev_entry = prev.get(&rel);
+            let dest_matches = target.exists() && std::fs::metadata(&target).map(|m| m.len() == size).unwrap_or(false);
+            if req.mode != "full" && dest_matches && is_unchanged(prev_entry, size, mtime) {
+                entries.push(prev_entry.unwrap().clone());
+                skipped += 1;
+                continue;
+            }
+
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+            }
+            std::fs::copy(&file, &target).map_err(|e| format!("Cannot copy {} -> {}: {e}", file.display(), target.display()))?;
+            let hash = sha256_of_file(&file)?;
+            entries.push(ManifestEntry { relative_path: rel, size, mtime_ms: mtime, sha256: hash });
+            copied += 1;
+            bytes_copied += size;
+        }
+    }
+
+    let manifest = Manifest {
+        app: "SSD Cloner by Don PELY".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        created_at_ms: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+        mode: req.mode.clone(),
+        entries,
+    };
+    let manifest_path = dest_root.join("manifest.json");
+    let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    std::fs::write(&manifest_path, text).map_err(|e| format!("Cannot write manifest: {e}"))?;
+
+    let _ = started; // duration kept internal; manifest records created_at
+    Ok(BackupSummary {
+        files_copied: copied,
+        files_skipped: skipped,
+        bytes_copied,
+        manifest_path: manifest_path.to_string_lossy().to_string(),
+        dest: dest_root.to_string_lossy().to_string(),
+    })
+}
+
+#[tauri::command]
+fn verify_backup(manifest_path: String) -> Result<VerifyReport, String> {
+    let manifest_file = PathBuf::from(&manifest_path);
+    let manifest = load_manifest(&manifest_file)?;
+    let base = manifest_file.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let (mut ok, mut missing, mut mismatched) = (0usize, Vec::new(), Vec::new());
+    for entry in &manifest.entries {
+        let path = base.join(&entry.relative_path);
+        if !path.exists() {
+            missing.push(entry.relative_path.clone());
+            continue;
+        }
+        match sha256_of_file(&path) {
+            Ok(h) if h == entry.sha256 => ok += 1,
+            _ => mismatched.push(entry.relative_path.clone()),
+        }
+    }
+    Ok(VerifyReport { checked: manifest.entries.len(), ok, missing, mismatched })
+}
+
+#[tauri::command]
+fn restore_files(manifest_path: String, target_dir: String, overwrite: bool) -> Result<RestoreSummary, String> {
+    let manifest_file = PathBuf::from(&manifest_path);
+    let manifest = load_manifest(&manifest_file)?;
+    let base = manifest_file.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let target_root = PathBuf::from(&target_dir);
+    let (mut restored, mut skipped_existing) = (0usize, 0usize);
+    for entry in &manifest.entries {
+        let from = base.join(&entry.relative_path);
+        let to = target_root.join(&entry.relative_path);
+        if to.exists() && !overwrite {
+            skipped_existing += 1;
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        }
+        std::fs::copy(&from, &to).map_err(|e| format!("Cannot restore {}: {e}", from.display()))?;
+        restored += 1;
+    }
+    Ok(RestoreSummary { restored, skipped_existing })
+}
+
+#[tauri::command]
+fn protect_backup(path: String, protect: bool) -> Result<usize, String> {
+    let root = PathBuf::from(&path);
+    let mut files = Vec::new();
+    collect_files(&root, &mut files)?;
+    for file in &files {
+        let mut perms = std::fs::metadata(file).map_err(|e| e.to_string())?.permissions();
+        perms.set_readonly(protect);
+        std::fs::set_permissions(file, perms).map_err(|e| format!("Cannot set permissions on {}: {e}", file.display()))?;
+    }
+    Ok(files.len())
+}
+
+#[tauri::command]
+fn validate_clone_plan_cmd(source: DiskInfo, target: DiskInfo) -> Vec<String> {
+    validate_clone_plan(&source, &target)
+}
+
+/// Raw sector cloning is Phase 2: it requires per-OS privileged engine code
+/// plus physical-device testing (guide/05). This command NEVER fakes success.
+#[tauri::command]
+fn execute_disk_clone(source: DiskInfo, target: DiskInfo) -> Result<String, String> {
+    let errors = validate_clone_plan(&source, &target);
+    if !errors.is_empty() {
+        return Err(format!("Clone plan is unsafe: {}", errors.join(" ")));
+    }
+    let enabled = std::env::var("SSDCLONER_ENABLE_RAW_DISK").map(|v| v == "1").unwrap_or(false);
+    if !enabled {
+        return Err(format!(
+            "Dry-run plan is valid ({} -> {}), but the raw disk clone engine is Phase 2 and stays gated until it passes physical-device tests (guide/05-safety-disk-operations.md). Nothing was written to any disk.",
+            source.name, target.name
+        ));
+    }
+    Err("SSDCLONER_ENABLE_RAW_DISK=1 is set, but the raw clone engine is not implemented yet (Phase 2). Nothing was written to any disk.".to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let _ = app.handle().path();
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            list_disks,
+            run_file_backup,
+            verify_backup,
+            restore_files,
+            protect_backup,
+            validate_clone_plan_cmd,
+            execute_disk_clone
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+// ---------- tests ----------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk(id: &str, name: &str, size_gib: u64, is_system: bool) -> DiskInfo {
+        DiskInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            size_bytes: size_gib * 1024 * 1024 * 1024,
+            used_bytes: 0,
+            is_system,
+            serial: None,
+            partitions: vec![],
+        }
+    }
+
+    #[test]
+    fn accepts_larger_non_system_target() {
+        let s = disk("0", "Samsung", 512, true);
+        let t = disk("1", "WD Black", 1024, false);
+        assert!(validate_clone_plan(&s, &t).is_empty());
+    }
+
+    #[test]
+    fn rejects_same_disk_smaller_target_and_system_target() {
+        let s = disk("0", "Samsung", 512, true);
+        assert!(!validate_clone_plan(&s, &s).is_empty());
+        let small = disk("1", "Small", 256, false);
+        assert!(validate_clone_plan(&s, &small).iter().any(|e| e.contains("smaller")));
+        let sys = disk("2", "SystemDisk", 1024, true);
+        assert!(validate_clone_plan(&s, &sys).iter().any(|e| e.contains("system")));
+    }
+
+    #[test]
+    fn unchanged_requires_same_size_and_mtime() {
+        let e = ManifestEntry { relative_path: "a.txt".into(), size: 5, mtime_ms: 100, sha256: "x".into() };
+        assert!(is_unchanged(Some(&e), 5, 100));
+        assert!(!is_unchanged(Some(&e), 6, 100));
+        assert!(!is_unchanged(Some(&e), 5, 101));
+        assert!(!is_unchanged(None, 5, 100));
+    }
+
+    #[test]
+    fn dest_inside_source_is_detected() {
+        assert!(path_is_inside(Path::new("/backups/src"), Path::new("/backups/src/out")));
+        assert!(path_is_inside(Path::new("/backups/src"), Path::new("/backups/src")));
+        assert!(!path_is_inside(Path::new("/backups/src"), Path::new("/backups/other")));
+    }
+
+    #[test]
+    fn sha256_matches_known_vector() {
+        // SHA-256 of "abc" is a well-known constant.
+        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(hex(&Sha256::digest(b"abc")), expected);
+    }
+}

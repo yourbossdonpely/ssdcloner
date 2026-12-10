@@ -1,0 +1,29 @@
+[package]
+name = "ssd-cloner"
+version = "0.1.0"
+description = "SSD Cloner by Don PELY — backup, imaging, cloning and migration (Tauri 2)"
+authors = ["Don PELY"]
+license = "GPL-3.0-only"
+edition = "2024"
+
+[lib]
+name = "ssd_cloner_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

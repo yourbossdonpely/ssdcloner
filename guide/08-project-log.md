@@ -1,0 +1,56 @@
+# 08 — Project log
+
+## 2026-12-10 — Kick-off
+
+- Audited `maryrobi3277/hasleo-backup-suite`: docs + proprietary
+  screenshots + incomplete Partclone autotools skeleton (no `src/`,
+  no LICENSE). Cannot build; nothing copyable.
+- Audited `O-O-DiskImage-Premium/O-O-DiskImage`: docs + screenshots of
+  O&O DiskImage 23/17 + GPL-2.0 Clonezilla reference scripts. User chose
+  this as the **primary look**, gold-on-black.
+- Decision (see `01-vision-and-clean-room.md`): Tauri 2 clean-room rebuild,
+  merged Hasleo + O&O feature sets, GPL-3.0, in-app signed updates,
+  layout `/app`, `/guide`, `/tools`, root `README.md`.
+- Machine check: Node 22.23.4, npm 10.9.9, Rust 1.99 (targets:
+  x86_64-pc-windows-msvc, aarch64-apple-darwin), Docker 29.10.1,
+  Python 3.15.1, gh logged in as `yourbossdonpely` (repo+workflow scopes),
+  WebView2 present, ~136 GB free on C:.
+- Scaffolded `app/` with create-tauri-app (react-ts), installed
+  `@tauri-apps/plugin-updater`, `@tauri-apps/cli@2`, `vitest@3`.
+- Repo name: folder/app are "ssdcloner"; dictation said "ssdcleaner" —
+  created GitHub repo `yourbossdonpely/ssdcloner` (flagged in README).
+- Owner confirmed direction after the limits review: **phased clean-room**
+  (layout 1:1, feature coverage phased, unfinished engines gated, no
+  copied proprietary code/assets, no fake success).
+- Owner requirement added: **self-contained installers + automatic updates**.
+  Windows NSIS uses embedded offline WebView2 (`offlineInstaller`,
+  per-user install) so the user only runs setup → license → folder →
+  Install. Updates auto-check on launch + every 6h (Settings toggle,
+  default ON) and install in-app; only a restart prompt remains.
+  Maintainer-side: one-time updater signing key (`guide/04`).
+- Brand icon: owner supplied `photo1.png` (drive-with-clock screenshot)
+  as design reference. Created original gold+pink clock-drive icon
+  (transparent, mac-style gloss) via `tools/make_icon.py`; generated
+  Windows/macOS/Linux icon set with `tauri icon`. Reference screenshot
+  stays local only (git-ignored). Details: `guide/09-brand-and-icon.md`.
+- TDD core (frontend): wrote failing Vitest suites first (4 files red),
+  then implemented `format.ts`, `clonePlan.ts`, `backupJob.ts`,
+  `updater.ts` — 27/27 green. Rust host written with mirrored safety
+  logic + unit tests (clone-plan rules, unchanged-skip, dest-inside-source,
+  SHA-256 known vector).
+- Rust host commands: `app_info`, `list_disks` (Windows PowerShell
+  Get-Disk/Get-Partition/Get-Volume JSON; Linux lsblk; macOS Phase-2
+  error), `run_file_backup` (SHA-256 manifest, incremental skip,
+  dest-inside-source guard), `verify_backup`, `restore_files`,
+  `protect_backup`, `validate_clone_plan_cmd`, gated `execute_disk_clone`.
+- UI (gold-on-black, O&O-style layout): Home status card + action cards,
+  Backup (scope/mode/destination, real file engine, image plan for
+  system/disk/partition), Restore+verify, Clone & migrate dry-run,
+  Reports/export, Recovery checklist, Tools (templates, image
+  protection, retention planner), Settings (auto-update toggle), About.
+  Browser preview uses clearly-labelled sample disks; desktop app uses
+  real host data.
+- Verification: frontend 27/27 Vitest green + production build clean.
+  First `cargo test` run caught a real config bug — Tauri requires
+  `webviewInstallMode` as an object (`{"type":"offlineInstaller"}`),
+  not a bare string. Fixed in tauri.conf.json; reran cargo test.

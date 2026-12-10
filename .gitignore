@@ -1,0 +1,32 @@
+# deps / build output
+node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
+target/
+
+# secrets — NEVER commit updater signing keys
+*.key
+*.key.pub
+TAURI_SIGNING_PRIVATE_KEY*
+.env
+.env.*
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# python
+__pycache__/
+*.pyc
+
+# local test backups
+backups/
+*.log
+
+# owner-supplied reference screenshot (proprietary product image — never commit)
+photo1.png
