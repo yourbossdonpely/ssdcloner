@@ -90,3 +90,6 @@
   physical spare-disk boot tests before trusting cloned disks to boot,
   and bundling `ssdcloner-cli` as an installer sidecar (it builds and
   runs from source/cargo today; the NSIS installer ships the GUI).
+- Installer build #1 failed: adding `src/bin/ssdcloner-cli.rs` made the
+  main binary ambiguous — fixed with `default-run = "ssd-cloner"` in
+  Cargo.toml; rebuilt.

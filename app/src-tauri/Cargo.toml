@@ -5,6 +5,7 @@ description = "SSD Cloner by Don PELY — backup, imaging, cloning and migration
 authors = ["Don PELY"]
 license = "GPL-3.0-only"
 edition = "2024"
+default-run = "ssd-cloner"
 
 [lib]
 name = "ssd_cloner_lib"
