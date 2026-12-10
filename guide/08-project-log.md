@@ -87,4 +87,6 @@
 - Still genuinely pending (needs hardware/external tools, not faked):
   macOS disk enumeration, VHDX writing, OS-driver image mounting,
   changed-block delta clone, bootable WinPE creation (needs MS ADK),
-  physical spare-disk boot tests before trusting cloned disks to boot.
+  physical spare-disk boot tests before trusting cloned disks to boot,
+  and bundling `ssdcloner-cli` as an installer sidecar (it builds and
+  runs from source/cargo today; the NSIS installer ships the GUI).
