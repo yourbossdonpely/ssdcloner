@@ -46,6 +46,8 @@ function saveJson(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
 }
 
+const SEG_COLORS = ["#3b82c4", "#57a773", "#e0a63c", "#8e6cc8", "#d95f4b", "#3aa6a0", "#5b8dd9", "#c9a86a"];
+
 const GB = 1024 ** 3;
 const SAMPLE_DISKS: DiskInfo[] = [
   {
@@ -168,37 +170,40 @@ export default function App() {
   const health = useMemo(() => backupHealth(jobs, Date.now()), [jobs]);
 
   const nav: { id: Page; label: string; icon: string }[] = [
-    { id: "home", label: "Home", icon: "⌂" },
-    { id: "backup", label: "Backup", icon: "↓" },
-    { id: "restore", label: "Restore", icon: "↑" },
-    { id: "clone", label: "Clone & migrate", icon: "⧉" },
-    { id: "reports", label: "Reports", icon: "☰" },
-    { id: "recovery", label: "Recovery", icon: "✚" },
-    { id: "tools", label: "Tools", icon: "⚒" },
+    { id: "home", label: "Home", icon: "home" },
+    { id: "backup", label: "Backup", icon: "backup" },
+    { id: "restore", label: "Restore", icon: "restore" },
+    { id: "clone", label: "Clone & migrate", icon: "clone" },
+    { id: "reports", label: "Reports", icon: "reports" },
+    { id: "recovery", label: "Recovery", icon: "recovery" },
+    { id: "tools", label: "Tools", icon: "tools" },
   ];
+  const activeNavIndex = Math.max(0, nav.findIndex((n) => n.id === page));
 
   return (
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>
       <aside className="sidebar">
         <div className="brand"><img className="brand-icon-img" src="/app-icon.png" alt="SSD Cloner by Don PELY logo" />{!collapsed && <span className="brand-name">SSD Cloner<span className="brand-sub">by Don PELY</span></span>}</div>
-        <nav>
+        <nav className="nav-list">
+          <div className="nav-indicator" style={{ transform: `translateY(${activeNavIndex * 52}px)`, opacity: nav.some((n) => n.id === page) ? 1 : 0 }} />
           {nav.map((n) => (
-            <button key={n.id} className={page === n.id ? "nav-item active" : "nav-item"} onClick={() => { setPage(n.id); setNotice(""); }}>
-              <span className="nav-icon">{n.icon}</span>{!collapsed && <span>{n.label}</span>}
+            <button key={n.id} className={page === n.id ? "nav-item active" : "nav-item"} onClick={() => { setPage(n.id); setNotice(""); }} title={collapsed ? n.label : undefined}>
+              <img className="nav-icon-img" src={`/icons/${n.icon}.png`} alt="" />
+              {!collapsed && <span>{n.label}</span>}
             </button>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <button className={page === "about" ? "nav-item active" : "nav-item"} onClick={() => setPage("about")}><span className="nav-icon">ⓘ</span>{!collapsed && <span>About</span>}</button>
-          <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><span className="nav-icon">⚙</span>{!collapsed && <span>Settings</span>}</button>
-          <button className="nav-item" onClick={() => setCollapsed(!collapsed)}><span className="nav-icon">{collapsed ? "▶" : "◀"}</span>{!collapsed && <span>Collapse</span>}</button>
+          {!collapsed && <div className="sidebar-version">SSD Cloner by Don PELY · v{VERSION}</div>}
+          <button className={page === "about" ? "nav-item active" : "nav-item"} onClick={() => setPage("about")} title={collapsed ? "About" : undefined}><img className="nav-icon-img" src="/icons/about.png" alt="" />{!collapsed && <span className="nav-foot-label">About</span>}</button>
+          <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")} title={collapsed ? "Settings" : undefined}><img className="nav-icon-img" src="/icons/settings.png" alt="" />{!collapsed && <span className="nav-foot-label">Settings</span>}</button>
+          <button className="nav-item" onClick={() => setCollapsed(!collapsed)} title={collapsed ? "Expand" : "Collapse"}><span className="nav-icon-char">{collapsed ? "▶" : "◀"}</span>{!collapsed && <span className="nav-foot-label">Collapse</span>}</button>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <h1>{APP_NAME}</h1>
-          <span className="version-pill">v{VERSION}</span>
           {previewMode && <span className="preview-pill" title="Browser preview: showing sample disks. Run the desktop app for real disks.">preview data</span>}
         </header>
         {notice && <div className="notice" role="status">{notice}</div>}
@@ -246,10 +251,10 @@ function Home({ health, jobs, go, onRunNow }: { health: ReturnType<typeof backup
 
       <h3 className="sub-title">Back up, clone or restore this PC</h3>
       <div className="card-grid">
-        <ActionCard icon="⌂" title="Back up your PC" text="Protect your entire PC with a complete system image you can restore anytime." onClick={() => go("backup")} />
-        <ActionCard icon="▭" title="Back up drives & partitions" text="Create an image of selected drives and partitions, stored as files for later." onClick={() => go("backup")} />
-        <ActionCard icon="⧉" title="Clone & migrate" text="Copy your whole disk one-to-one onto a larger or faster drive. Includes a safety dry-run." onClick={() => go("clone")} />
-        <ActionCard icon="✚" title="Prepare recovery media" text="Prepare a way to recover even when your operating system will not start." onClick={() => go("recovery")} />
+        <ActionCard icon="backup-pc" title="Back up your PC" text="Protect your entire PC with a complete system image you can restore anytime." onClick={() => go("backup")} />
+        <ActionCard icon="backup-drives" title="Back up drives & partitions" text="Create an image of selected drives and partitions, stored as files for later." onClick={() => go("backup")} />
+        <ActionCard icon="clone-migrate" title="Clone & migrate" text="Copy your whole disk one-to-one onto a larger or faster drive. Includes a safety dry-run." onClick={() => go("clone")} />
+        <ActionCard icon="recovery-media" title="Prepare recovery media" text="Prepare a way to recover even when your operating system will not start." onClick={() => go("recovery")} />
       </div>
     </>
   );
@@ -258,7 +263,7 @@ function Home({ health, jobs, go, onRunNow }: { health: ReturnType<typeof backup
 function ActionCard({ icon, title, text, onClick }: { icon: string; title: string; text: string; onClick: () => void }) {
   return (
     <button className="action-card" onClick={onClick}>
-      <span className="action-icon">{icon}</span>
+      <span><img className="action-icon-img" src={`/icons/${icon}.png`} alt="" /></span>
       <span><strong>{title}</strong><small>{text}</small></span>
     </button>
   );
@@ -274,16 +279,25 @@ function DiskCard({ disk, checked, onToggle, selectedPartitions, onTogglePartiti
     <div className={`disk-card ${checked ? "selected" : ""}`}>
       <div className="disk-head">
         {onToggle && <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Select ${disk.name}`} />}
+        <img className="disk-head-icon" src="/icons/backup-drives.png" alt="" />
         <strong>{disk.name}</strong>
         <span className="muted">{disk.serial ? `Serial ${disk.serial} · ` : ""}{formatBytes(disk.sizeBytes)} total</span>
         {disk.isSystem && <span className="pill gold">system disk</span>}
       </div>
       <div className="bar"><span style={{ width: `${formatPercent(used, disk.sizeBytes)}%` }} /></div>
+      {partitions.length > 0 && (
+        <div className="disk-segments" title="Partition layout (proportional)">
+          {partitions.map((p, i) => (
+            <div key={i} className="disk-seg" style={{ width: `${disk.sizeBytes > 0 ? (p.sizeBytes / disk.sizeBytes) * 100 : 0}%`, background: SEG_COLORS[i % SEG_COLORS.length] }}
+              title={`${p.name}${p.driveLetter ? ` (${p.driveLetter}:)` : ""} — ${formatBytes(p.sizeBytes)}`} />
+          ))}
+        </div>
+      )}
       <div className="disk-parts">
         {partitions.map((p, i) => {
           const key = p.devicePath ?? `${disk.id}:${i}`;
           return (
-          <div key={i} className="partition">
+          <div key={i} className={`partition ${(selectedPartitions ?? []).includes(key) ? "selected-tile" : ""}`} style={{ borderTopColor: SEG_COLORS[i % SEG_COLORS.length] }}>
             <div className="partition-name">
               {onTogglePartition && (
                 <input type="checkbox" checked={(selectedPartitions ?? []).includes(key)} disabled={!p.devicePath}
@@ -404,7 +418,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         `${password ? " (encrypted)" : ""}${compression !== "none" ? `, compression: ${compression}` : ""}. ` +
         `Parts: ${summary.parts.join(", ")}` +
         (summary.parts.length > 1 ? `. Keep all parts together — restore/verify can start from any part.` : ".") +
-        (mode !== "full" ? " Note: image backup is a full snapshot; incremental/differential applies to file backup manifests." : ""),
+        (mode !== "full" ? ` Chained onto base image ${baseImage}.` : ""),
       );
       setNotice("Image backup finished.");
       void notifyCompletion(name, true);
@@ -424,49 +438,39 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
     <>
       <SectionTitle>Backup</SectionTitle>
       <div className="panel">
-        <label>Scope
-          <select value={scope} onChange={(e) => setScope(e.target.value as BackupScope)}>
-            <option value="system">System backup</option>
-            <option value="disk">Disk backup</option>
-            <option value="partition">Partition backup</option>
-            <option value="files">Files &amp; folders backup</option>
-          </select>
-        </label>
-        <label>Mode
-          <select value={mode} onChange={(e) => setMode(e.target.value as BackupMode)}>
-            <option value="full">Full</option>
-            <option value="incremental">Incremental (changed files only)</option>
-            <option value="differential">Differential (changed since last full)</option>
-          </select>
-        </label>
-        <label>Task name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Documents weekly" /></label>
+        <div>
+          <div className="field-label">What do you want to back up?</div>
+          <div className="segmented" role="group" aria-label="Backup scope">
+            {([
+              { id: "system", label: "System" },
+              { id: "disk", label: "Disk" },
+              { id: "partition", label: "Partition" },
+              { id: "files", label: "Files & folders" },
+            ] as { id: BackupScope; label: string }[]).map((o) => (
+              <button key={o.id} type="button" className={scope === o.id ? "seg-btn active" : "seg-btn"} onClick={() => setScope(o.id)}>{o.label}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="field-label">Backup mode</div>
+          <div className="segmented" role="group" aria-label="Backup mode">
+            {([
+              { id: "full", label: "Full" },
+              { id: "incremental", label: "Incremental" },
+              { id: "differential", label: "Differential" },
+            ] as { id: BackupMode; label: string }[]).map((o) => (
+              <button key={o.id} type="button" className={mode === o.id ? "seg-btn active" : "seg-btn"} onClick={() => setMode(o.id)}>{o.label}</button>
+            ))}
+          </div>
+          <p className="muted" style={{ margin: "8px 2px 0" }}>
+            Full = everything. Incremental = changed since the last backup. Differential = changed since the last full.
+          </p>
+        </div>
         {mode !== "full" && (
           <label>Base image (incremental/differential chains onto this; use the same password as the base)
             <input value={baseImage} onChange={(e) => setBaseImage(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg" />
           </label>
         )}
-        <label>Destination folder<input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup" /></label>
-        <label>Compression (image backup)
-          <select value={compression} onChange={(e) => setCompression(e.target.value as typeof compression)}>
-            <option value="none">None</option>
-            <option value="fast">Fast</option>
-            <option value="standard">Standard</option>
-            <option value="maximum">Maximum</option>
-          </select>
-        </label>
-        <label>Encryption password (image backup; leave empty for none)
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="AES-256-GCM — remember it, there is no recovery" />
-        </label>
-        <label>Split image into parts of (MB; 0 = no splitting)
-          <input type="number" min={0} value={splitMb} onChange={(e) => setSplitMb(Math.max(0, Number(e.target.value) || 0))} />
-        </label>
-        <label>Schedule (file backups; runs while SSD Cloner is open)
-          <select value={schedule} onChange={(e) => setSchedule(e.target.value as Schedule)}>
-            <option value="manual">Manual — run now</option>
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-          </select>
-        </label>
       </div>
 
       {scope === "files" && (
@@ -500,9 +504,50 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         </>
       )}
 
-      <div className="row">
-        <button className="btn-primary" disabled={busy} onClick={start}>{busy ? "Working…" : scope === "files" && compression === "none" && !password && splitMb === 0 ? "Start backup" : "Start image backup"}</button>
-        <button className="btn-ghost" onClick={saveTemplate}>Save as template</button>
+      <div className="panel">
+        <div className="field-label"><img className="field-icon" src="/icons/folder.png" alt="" /> Where should it go?</div>
+        <div className="two-col">
+          <label>Task name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Documents weekly" /></label>
+          <label>Destination<input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup (or …\backup.scimg for images)" /></label>
+        </div>
+        <p className="muted" style={{ margin: 0 }}>Tip: a network share (<code>\\server\backups</code>) or a OneDrive/Google Drive sync folder works as a destination too.</p>
+      </div>
+
+      <div className="panel">
+        <div className="options-grid">
+          <div>
+            <div className="field-label"><img className="field-icon" src="/icons/archive.png" alt="" /> Compression <span className="muted">(images)</span></div>
+            <div className="segmented" role="group" aria-label="Compression">
+              {([["none", "None"], ["fast", "Fast"], ["standard", "Standard"], ["maximum", "Maximum"]] as const).map(([id, label]) => (
+                <button key={id} type="button" className={compression === id ? "seg-btn active" : "seg-btn"} onClick={() => setCompression(id)}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="field-label"><img className="field-icon" src="/icons/clock.png" alt="" /> Schedule <span className="muted">(files, while app open)</span></div>
+            <div className="segmented" role="group" aria-label="Schedule">
+              {([["manual", "Manual"], ["daily", "Daily"], ["weekly", "Weekly"]] as [Schedule, string][]).map(([id, label]) => (
+                <button key={id} type="button" className={schedule === id ? "seg-btn active" : "seg-btn"} onClick={() => setSchedule(id)}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <label><span className="field-label"><img className="field-icon" src="/icons/lock.png" alt="" /> Encryption password</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Images only — AES-256-GCM, remember it!" />
+          </label>
+          <label><span className="field-label"><img className="field-icon" src="/icons/split.png" alt="" /> Split parts (MB)</span>
+            <input type="number" min={0} value={splitMb} onChange={(e) => setSplitMb(Math.max(0, Number(e.target.value) || 0))} placeholder="0 = no splitting" />
+          </label>
+        </div>
+      </div>
+
+      <div className="action-bar">
+        <div className="action-summary">
+          <strong>{name || "Backup"}</strong> · {scope} · {mode}{dest ? ` → ${dest}` : " · choose a destination above"}
+        </div>
+        <div className="row" style={{ margin: 0 }}>
+          <button className="btn-ghost" onClick={saveTemplate}>Save as template</button>
+          <button className="btn-primary" disabled={busy} onClick={start}>{busy ? "Working…" : scope === "files" && compression === "none" && !password && splitMb === 0 ? "Start backup" : "Start image backup"}</button>
+        </div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
     </>

@@ -1,10 +1,10 @@
 {
   "name": "ssd-cloner",
-  "description": "SSD Cloner by Don PELY — backup, imaging, cloning and migration (Tauri 2)",
+  "description": "SSD Cloner by Don PELY \u2014 backup, imaging, cloning and migration (Tauri 2)",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

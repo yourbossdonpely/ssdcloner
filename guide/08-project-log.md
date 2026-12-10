@@ -114,3 +114,23 @@
   Windows NSIS+MSI, macOS DMG+app, Linux DEB+AppImage+RPM on
   windows/macos/ubuntu runners, assets uploaded to the GitHub Release.
   Triggered for v0.1.0 via workflow_dispatch (run 48661880927).
+- **v0.1.0 installer fault report**: user download hit NSIS "Error
+  opening file for writing" (per-user target locked/unwritable) and
+  asked for the app to run as administrator out of the box. Fix in
+  v0.1.1: NSIS `installMode: perMachine` (elevated machine-wide install)
+  + embedded `requireAdministrator` manifest via Tauri's native
+  `WindowsAttributes::app_manifest` (app.manifest keeps the Common-
+  Controls dependency). Profile-gated: debug/test builds keep the
+  default manifest (an elevated test binary fails with OS error 740);
+  release builds verified to embed `requireAdministrator`. The queued
+  v0.1.0 multi-OS run was cancelled and superseded by v0.1.1.
+- **Radical UI redesign** (owner: "I don't like the UI at all"): golden-
+  white theme, generated per-icon PNG tiles (`tools/make_nav_icons.py`,
+  18 icons, different colour each, logo-matching gloss), animated
+  flowing-gold sidebar selector (old corner-bar marker removed),
+  version moved to sidebar bottom, visual Backup page (segmented
+  scope/mode/compression/schedule controls, proportional partition
+  layout bars, clickable partition tiles, destination/options cards,
+  sticky action bar with live summary). All prior functionality and
+  host commands preserved. Verified: frontend 33/33 + build, Rust
+  21/21, release binary contains the admin manifest.
