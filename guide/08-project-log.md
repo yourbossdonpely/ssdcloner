@@ -134,3 +134,11 @@
   sticky action bar with live summary). All prior functionality and
   host commands preserved. Verified: frontend 33/33 + build, Rust
   21/21, release binary contains the admin manifest.
+- **v0.1.1 multi-OS release completed**: first CI run built all three
+  OSes but its upload step failed (`gh release upload dist/*` hit
+  nested artifact directories). Fixed workflow to upload recursively
+  (`find dist -type f`), uploaded macOS/Linux assets from the first
+  run directly, then re-ran the fixed workflow (48670404781) which
+  completed cleanly. Final v0.1.1 assets: Windows NSIS setup (288 MB,
+  perMachine/elevated) + MSI (286 MB), macOS aarch64 DMG (5 MB),
+  Linux deb (4.9 MB) + AppImage (79.8 MB) + rpm (4.9 MB).
