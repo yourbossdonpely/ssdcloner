@@ -33,6 +33,14 @@ version tag — that is the only sane way to build all three OSes
 (cross-compiling installers from one machine is not supported by Tauri
 for macOS/Linux targets).
 
+Implemented as `.github/workflows/release.yml`: on a `v*` tag push (or
+manual `workflow_dispatch` with a tag name) it builds NSIS+MSI
+(Windows), DMG+app (macOS), and DEB+AppImage+RPM (Linux), then uploads
+all assets to the matching GitHub Release with `--clobber`. If the
+updater signing secrets (`TAURI_SIGNING_PRIVATE_KEY*`) are set, bundles
+are signed automatically; until then installers are unsigned (macOS:
+right-click → Open on first launch).
+
 ## In-app updates — automatic for the user
 
 Plugin: `tauri-plugin-updater` (JS `@tauri-apps/plugin-updater`).

@@ -110,3 +110,7 @@
   Verification: Rust **21/21**, frontend **33/33**; CLI smoke —
   incremental chain (1 changed entry, deletion applied), delta clone
   (1/3 blocks written, hashes match after).
+- Multi-OS release workflow added (`.github/workflows/release.yml`):
+  Windows NSIS+MSI, macOS DMG+app, Linux DEB+AppImage+RPM on
+  windows/macos/ubuntu runners, assets uploaded to the GitHub Release.
+  Triggered for v0.1.0 via workflow_dispatch (run 48661880927).
