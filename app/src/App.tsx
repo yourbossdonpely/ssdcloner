@@ -120,7 +120,7 @@ export default function App() {
   return (
     <div className={`shell ${collapsed ? "collapsed" : ""}`}>
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">S</span>{!collapsed && <span className="brand-name">SSD Cloner<span className="brand-sub">by Don PELY</span></span>}</div>
+        <div className="brand"><img className="brand-icon-img" src="/app-icon.png" alt="SSD Cloner by Don PELY logo" />{!collapsed && <span className="brand-name">SSD Cloner<span className="brand-sub">by Don PELY</span></span>}</div>
         <nav>
           {nav.map((n) => (
             <button key={n.id} className={page === n.id ? "nav-item active" : "nav-item"} onClick={() => { setPage(n.id); setNotice(""); }}>
@@ -640,6 +640,7 @@ function AboutPage() {
     <>
       <SectionTitle>About</SectionTitle>
       <div className="panel">
+        <img className="about-logo" src="/app-icon.png" alt="SSD Cloner by Don PELY logo — gold drive with clock" />
         <h3>{APP_NAME}</h3>
         <p>Version {VERSION} · GPL-3.0 · Built with Tauri 2 (Rust host + React UI) for Windows, macOS and Linux.</p>
         <p className="muted">An original clean-room app inspired by the feature sets of modern backup suites (system/disk/partition/file backup, full/incremental/differential modes, integrity checking, cloning and recovery media). No proprietary code, screenshots or artwork from any vendor are included. Disk-write engines are gated until they pass physical-device safety testing — see the project guide in the repository.</p>

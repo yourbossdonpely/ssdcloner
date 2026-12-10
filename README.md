@@ -1,5 +1,10 @@
 # SSD Cloner by Don PELY
 
+<p align="center">
+  <img src="app/app-icon.png" alt="SSD Cloner by Don PELY logo — gold external drive with a clock face, pink second hand, transparent background" width="220" />
+</p>
+<p align="center"><strong>Backup · Imaging · Cloning · Migration — on time, every time.</strong></p>
+
 Cross-platform desktop app for backup, disk imaging, cloning and migration —
 built with **Tauri 2** (Rust host + React UI), released under **GPL-3.0**.
 
@@ -8,6 +13,29 @@ Inspired by the feature sets of Hasleo Backup Suite and O&O DiskImage
 clean-room codebase. See `guide/01-vision-and-clean-room.md` for the exact
 boundaries — no proprietary source, screenshots, or artwork from those
 products are included.
+
+## Menu & all features
+
+The sidebar has **7 main tabs + About + Settings + Collapse (10 items, 9 pages)**.
+**25 features** gathered from Hasleo Backup Suite + O&O DiskImage (+ our originals),
+tracked row-by-row in `guide/02-feature-matrix.md`:
+
+| Tab | Features on it |
+| --- | --- |
+| **Home** | Backup-health status card, Data/System badges, Run backup now, 4 action cards |
+| **Backup** | System / Disk / Partition / File scopes; Full, Incremental, Differential; compression, encryption, splitting fields; schedule; destination; templates |
+| **Clone & migrate** | Disk-to-disk + partition clone planning, capacity/system-disk safety checks, serial verification, dry-run report |
+| **Restore** | Restore files/system (once image engine lands), integrity check before restore |
+| **Reports** | Job history, status, export report |
+| **Recovery** | Prepare bootable recovery media (WinPE / bootable USB / ISO), boot-test checklist |
+| **Tools** | Check image (SHA-256), templates, image protection, retention (remove old versions when storage is low), mount image (Phase 2) |
+| **Settings** | Automatic updates (on launch + every 6h), manual check, theme |
+| **About** | App name, version, GPL-3.0 licence |
+
+Plus from the two reference apps: one-click imaging, hardware-independent
+restore (Phase 2), VHD/VHDX (Phase 2), cloud destination (Phase 2),
+delta clone/restore (Phase 2), CLI task commands (Phase 2) — see the
+status table above for what is working today vs Phase 2.
 
 ## Features (status — honest, verified)
 

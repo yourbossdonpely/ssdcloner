@@ -44,6 +44,8 @@ body {
   border: 2px solid var(--gold); border-radius: 10px;
   color: var(--gold-light); font-weight: 800; font-size: 22px;
 }
+.brand-icon-img { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 12px; }
+.about-logo { width: 150px; height: 150px; align-self: center; margin: 6px 0 4px; }
 .brand-name { display: flex; flex-direction: column; line-height: 1.15; font-weight: 700; color: var(--gold-light); }
 .brand-sub { font-size: 12px; font-weight: 500; color: var(--muted); }
 

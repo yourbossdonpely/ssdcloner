@@ -54,3 +54,14 @@
   First `cargo test` run caught a real config bug — Tauri requires
   `webviewInstallMode` as an object (`{"type":"offlineInstaller"}`),
   not a bare string. Fixed in tauri.conf.json; reran cargo test.
+- Build method clarification: the Windows installer is built **natively
+  on Windows** (Node + Rust/MSVC + WebView2), not in Docker — a Windows
+  GUI installer cannot be produced inside a Linux container. Docker is
+  available on the dev machine and remains an option for future Linux
+  builds; cross-platform release builds use a CI matrix (guide/04).
+- Branding pass: logo added to root README (top, centered), app sidebar
+  and About page; repo topics (tags) set on GitHub; git tag + GitHub
+  Release `v0.1.0` created. Menu inventory: 7 main tabs (Home, Backup,
+  Restore, Clone & migrate, Reports, Recovery, Tools) + About + Settings
+  + Collapse = 10 sidebar items / 9 pages; 25 tracked features
+  (10 from O&O list + 11 from Hasleo list + 4 SSD Cloner originals).
