@@ -1,6 +1,6 @@
 [package]
 name = "ssd-cloner"
-version = "0.1.3"
+version = "1.0.0"
 description = "SSD Cloner by Don PELY — backup, imaging, cloning and migration (Tauri 2)"
 authors = ["Don PELY"]
 license = "GPL-3.0-only"

@@ -84,6 +84,7 @@ pub struct VerifyReport {
 pub struct RestoreSummary {
     pub restored: usize,
     pub skipped_existing: usize,
+    pub bytes_restored: u64,
 }
 
 // ---------- pure safety/decision logic (unit-tested) ----------
@@ -436,7 +437,7 @@ fn restore_files(manifest_path: String, target_dir: String, overwrite: bool) -> 
     let manifest = load_manifest(&manifest_file)?;
     let base = manifest_file.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let target_root = PathBuf::from(&target_dir);
-    let (mut restored, mut skipped_existing) = (0usize, 0usize);
+    let (mut restored, mut skipped_existing, mut bytes_restored) = (0usize, 0usize, 0u64);
     for entry in &manifest.entries {
         let from = base.join(&entry.relative_path);
         let to = target_root.join(&entry.relative_path);
@@ -449,8 +450,9 @@ fn restore_files(manifest_path: String, target_dir: String, overwrite: bool) -> 
         }
         std::fs::copy(&from, &to).map_err(|e| format!("Cannot restore {}: {e}", from.display()))?;
         restored += 1;
+        bytes_restored += entry.size;
     }
-    Ok(RestoreSummary { restored, skipped_existing })
+    Ok(RestoreSummary { restored, skipped_existing, bytes_restored })
 }
 
 #[tauri::command]

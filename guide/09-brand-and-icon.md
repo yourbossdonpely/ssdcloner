@@ -26,6 +26,15 @@ Current theme:
   Workflow: 21st-ui-build + frontend-design + frontend-ui-engineering
   skills, Hasleo/O&O reference screens, system-font research; visually
   QA'd in a browser preview (Home/Backup/Clone screenshots).
+- **v1.0.0 major redesign** (owner-supplied Little Snitch-style
+  references in `netmonitor/inspiration`): light frosted-glass cards
+  (translucent white + backdrop blur over a soft pink/blue/gold field),
+  frosted light sidebar, Home dashboard with mirrored pink↑/blue↓
+  activity chart (backed-up vs restored bytes per day, from real job
+  history) and a right-hand Summary column (last backup, scheduled
+  tasks, free space, per-disk bars), macOS segmented controls, and
+  iOS-style switches replacing checkboxes. QA'd via browser screenshots
+  (empty-history chart state; populated data covered by unit tests).
 
 ## App icon (the gold clock-drive)
 

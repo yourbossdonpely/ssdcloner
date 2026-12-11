@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob } from "./backupJob";
+import { aggregateActivity, backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob } from "./backupJob";
 
 const day = 24 * 60 * 60 * 1000;
 const now = new Date("2026-12-10T12:00:00Z").getTime();
@@ -34,6 +34,30 @@ describe("backupHealth", () => {
 
   it("needs attention when the last success is older than 7 days", () => {
     expect(backupHealth([job(8, "succeeded")], now).level).toBe("attention");
+  });
+});
+
+describe("aggregateActivity (mirrored chart data)", () => {
+  it("buckets backup bytes up and restore bytes down per day, last 14 days", () => {
+    const mk = (daysAgo: number, scope: BackupJob["scope"], bytes: number): BackupJob => ({
+      id: `j-${daysAgo}-${scope}-${bytes}`, name: "x", scope, mode: "full", status: "succeeded",
+      destPath: "D:/b", bytes, startedAt: new Date(now - daysAgo * day).toISOString(),
+    });
+    const jobs = [mk(0, "files", 100), mk(0, "system", 50), mk(1, "restore", 40), mk(20, "files", 999)];
+    const a = aggregateActivity(jobs, now, 14);
+    expect(a.days).toHaveLength(14);
+    expect(a.upTotal).toBe(150);
+    expect(a.downTotal).toBe(40);
+    expect(a.days[13].upBytes).toBe(150); // today = last bucket
+    expect(a.days[12].downBytes).toBe(40); // yesterday
+    expect(a.days[0].upBytes).toBe(0); // 20-days-ago job excluded
+  });
+
+  it("returns zeroed days with weekday labels when there are no jobs", () => {
+    const a = aggregateActivity([], now, 14);
+    expect(a.upTotal).toBe(0);
+    expect(a.days.every((d) => d.upBytes === 0 && d.downBytes === 0)).toBe(true);
+    expect(a.days[13].weekday).toBe("Thu"); // 2026-12-10 is a Thursday
   });
 });
 

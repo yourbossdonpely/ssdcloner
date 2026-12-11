@@ -3,13 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import { formatBytes, formatPercent } from "./lib/format";
 import { validateClonePlan, validatePartitionClonePlan, type DiskInfo } from "./lib/clonePlan";
-import { backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
+import { aggregateActivity, backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
 import { isUpdateAvailable } from "./lib/updater";
 
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "0.1.3";
+const VERSION = "1.0.0";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -223,9 +223,9 @@ export default function App() {
         {notice && <div className="notice" role="status">{notice}</div>}
 
         <div key={page} className="page-wrap">
-        {page === "home" && <Home health={health} jobs={jobs} go={setPage} onRunNow={() => setPage("backup")} />}
+        {page === "home" && <Home health={health} jobs={jobs} disks={disks} templates={templates} go={setPage} onRunNow={() => setPage("backup")} />}
         {page === "backup" && <BackupPage disks={disks} jobs={jobs} templates={templates} setTemplates={setTemplates} addJob={(j) => setJobs((p) => [j, ...p])} setNotice={setNotice} />}
-        {page === "restore" && <RestorePage jobs={jobs} setNotice={setNotice} />}
+        {page === "restore" && <RestorePage jobs={jobs} setNotice={setNotice} addJob={(j) => setJobs((p) => [j, ...p])} />}
         {page === "clone" && <ClonePage disks={disks} setNotice={setNotice} />}
         {page === "reports" && <ReportsPage jobs={jobs} setJobs={setJobs} />}
         {page === "recovery" && <RecoveryPage />}
@@ -242,37 +242,129 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 className="section-title">{children}</h2>;
 }
 
-function Home({ health, jobs, go, onRunNow }: { health: ReturnType<typeof backupHealth>; jobs: BackupJob[]; go: (p: Page) => void; onRunNow: () => void }) {
+/** iOS-style switch (native-feel toggle used across the app). */
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <span className="switch-row">
+      <button type="button" role="switch" aria-checked={checked} aria-label={label}
+        className={checked ? "switch on" : "switch"} onClick={() => onChange(!checked)}>
+        <span className="switch-knob" />
+      </button>
+      <span className="switch-label">{label}</span>
+    </span>
+  );
+}
+
+function Home({ health, jobs, disks, templates, go, onRunNow }: {
+  health: ReturnType<typeof backupHealth>; jobs: BackupJob[]; disks: DiskInfo[]; templates: BackupTemplate[];
+  go: (p: Page) => void; onRunNow: () => void;
+}) {
   const excellent = health.level === "excellent";
   const last = jobs[0];
-  return (
-    <>
-      <SectionTitle>Home</SectionTitle>
-      <section className="status-card">
-        <div className={`health-badge ${excellent ? "good" : "warn"}`}>{excellent ? "✓" : "!"}</div>
-        <div className="status-text">
-          <h3>{excellent ? "Your backups are in excellent shape" : "Your backups need attention"}</h3>
-          <p>{health.reason}{last ? ` Last backup: ${new Date(last.startedAt).toLocaleString()} · ${last.name}` : ""}</p>
-          <div className="badge-row">
-            <span>Data</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
-            <span>System</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
-          </div>
-          <div className="row">
-            <button className="btn-primary" onClick={onRunNow}>Run backup now</button>
-            <button className="btn-ghost" onClick={() => go("reports")}>View reports</button>
-          </div>
-          {last && <p className="muted">Most recent job writes to {last.destPath} ({formatBytes(last.bytes)}).</p>}
-        </div>
-      </section>
+  const activity = aggregateActivity(jobs, Date.now(), 14);
+  const maxDay = Math.max(1, ...activity.days.flatMap((d) => [d.upBytes, d.downBytes]));
+  const completed = jobs.filter((j) => j.status === "succeeded").length;
+  const scheduledCount = templates.filter((t) => t.schedule && t.schedule !== "manual").length;
+  const totalFree = disks.reduce((sum, d) => sum + (d.partitions ?? []).reduce((s, p) => s + p.freeBytes, 0), 0);
 
-      <h3 className="sub-title">Back up, clone or restore this PC</h3>
-      <div className="card-grid">
-        <ActionCard icon="backup-pc" title="Back up your PC" text="Protect your entire PC with a complete system image you can restore anytime." onClick={() => go("backup")} />
-        <ActionCard icon="backup-drives" title="Back up drives & partitions" text="Create an image of selected drives and partitions, stored as files for later." onClick={() => go("backup")} />
-        <ActionCard icon="clone-migrate" title="Clone & migrate" text="Copy your whole disk one-to-one onto a larger or faster drive. Includes a safety dry-run." onClick={() => go("clone")} />
-        <ActionCard icon="recovery-media" title="Prepare recovery media" text="Prepare a way to recover even when your operating system will not start." onClick={() => go("recovery")} />
+  return (
+    <div className="home-layout">
+      <div className="home-main">
+        <section className="status-card">
+          <div className={`health-badge ${excellent ? "good" : "warn"}`}>{excellent ? "✓" : "!"}</div>
+          <div className="status-text">
+            <h3>{excellent ? "Your backups are in excellent shape" : "Your backups need attention"}</h3>
+            <p>{health.reason}{last ? ` Last backup: ${new Date(last.startedAt).toLocaleString()} · ${last.name}` : ""}</p>
+            <div className="badge-row">
+              <span>Data</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
+              <span>System</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
+            </div>
+            <div className="row" style={{ margin: 0 }}>
+              <button className="btn-primary" onClick={onRunNow}>Run backup now</button>
+              <button className="btn-ghost" onClick={() => go("reports")}>View reports</button>
+            </div>
+            {last && <p className="muted">Most recent job writes to {last.destPath} ({formatBytes(last.bytes)}).</p>}
+          </div>
+        </section>
+
+        <section className="chart-card" aria-label="Backup and restore activity, last 14 days">
+          <div className="chart-pills">
+            <div className="chart-pill up"><span>↑ Backed up</span><span className="total">{formatBytes(activity.upTotal)}</span></div>
+            <div className="chart-pill down"><span>↓ Restored</span><span className="total">{formatBytes(activity.downTotal)}</span></div>
+          </div>
+          <div className="mirror-chart" role="img" aria-label={`Backup activity: ${formatBytes(activity.upTotal)} backed up, ${formatBytes(activity.downTotal)} restored over the last 14 days`}>
+            {activity.days.map((d) => (
+              <div className="mirror-col" key={d.key} title={`${d.key}: ${formatBytes(d.upBytes)} backed up, ${formatBytes(d.downBytes)} restored`}>
+                <div className="mirror-track">
+                  <div className="mirror-center" />
+                  <div className="bar-up" style={{ height: `${(d.upBytes / maxDay) * 48}%` }} />
+                  <div className="bar-down" style={{ height: `${(d.downBytes / maxDay) * 48}%` }} />
+                </div>
+                <div className="mirror-label">{d.weekday}</div>
+              </div>
+            ))}
+          </div>
+          <div className="chart-axis"><span>14 days ago</span><span>Today</span></div>
+          {jobs.length === 0 && <p className="muted" style={{ margin: "6px 0 0" }}>No jobs yet — run a backup and its size will appear here, mirrored against restores.</p>}
+        </section>
+
+        <div>
+          <h3 className="sub-title" style={{ marginTop: 2 }}>Back up, clone or restore this PC</h3>
+          <div className="card-grid">
+            <ActionCard icon="backup-pc" title="Back up your PC" text="Protect your entire PC with a complete system image you can restore anytime." onClick={() => go("backup")} />
+            <ActionCard icon="backup-drives" title="Back up drives & partitions" text="Create an image of selected drives and partitions, stored as files for later." onClick={() => go("backup")} />
+            <ActionCard icon="clone-migrate" title="Clone & migrate" text="Copy your whole disk one-to-one onto a larger or faster drive. Includes a safety dry-run." onClick={() => go("clone")} />
+            <ActionCard icon="recovery-media" title="Prepare recovery media" text="Prepare a way to recover even when your operating system will not start." onClick={() => go("recovery")} />
+          </div>
+        </div>
       </div>
-    </>
+
+      <aside className="summary-col">
+        <section className="summary-card">
+          <h3>Summary</h3>
+          <div className="summary-sub">{disks.length} disk{disks.length === 1 ? "" : "s"} · {completed} completed job{completed === 1 ? "" : "s"}</div>
+          <div className="stat-row">
+            <img className="stat-icon" src="/icons/clock.png" alt="" />
+            <span className="stat-text"><strong>Last backup</strong><small>{last ? last.name : "Not run yet"}</small></span>
+            <span className="stat-value">{last ? new Date(last.startedAt).toLocaleDateString() : "—"}</span>
+          </div>
+          <div className="stat-row">
+            <img className="stat-icon" src="/icons/reports.png" alt="" />
+            <span className="stat-text"><strong>Scheduled</strong><small>While the app is open</small></span>
+            <span className="stat-value">{scheduledCount > 0 ? `${scheduledCount} task${scheduledCount === 1 ? "" : "s"}` : "Manual"}</span>
+          </div>
+          <div className="stat-row">
+            <img className="stat-icon" src="/icons/backup-drives.png" alt="" />
+            <span className="stat-text"><strong>Free space</strong><small>Across shown partitions</small></span>
+            <span className="stat-value">{formatBytes(totalFree)}</span>
+          </div>
+          {disks.slice(0, 4).map((d) => {
+            const free = (d.partitions ?? []).reduce((s, p) => s + p.freeBytes, 0);
+            const usedPct = d.sizeBytes > 0 ? Math.round(((d.sizeBytes - free) / d.sizeBytes) * 100) : 0;
+            return (
+              <div className="stat-row" key={d.id}>
+                <span className="stat-text">
+                  <strong style={{ fontSize: 13 }}>{d.name}</strong>
+                  <span className="mini-bar"><span style={{ width: `${usedPct}%` }} /></span>
+                  <small>{formatBytes(free)} free of {formatBytes(d.sizeBytes)}</small>
+                </span>
+              </div>
+            );
+          })}
+        </section>
+        <section className="summary-card">
+          <div className="stat-row">
+            <img className="stat-icon" src="/icons/about.png" alt="" />
+            <span className="stat-text"><strong>{APP_NAME}</strong><small>Version {VERSION} · GPL-3.0</small></span>
+          </div>
+          <div className="stat-row">
+            <img className="stat-icon" src="/icons/lock.png" alt="" />
+            <span className="stat-text"><strong>Administrator</strong><small>Release builds run elevated</small></span>
+            <span className="stat-value">On</span>
+          </div>
+        </section>
+      </aside>
+    </div>
   );
 }
 
@@ -579,7 +671,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
 
 interface ImageEntryInfo { path: string; kind: string; size: number; sha256: string }
 
-function ImageRestorePanel() {
+function ImageRestorePanel({ addJob }: { addJob: (j: BackupJob) => void }) {
   const [imagePath, setImagePath] = useState("");
   const [password, setPassword] = useState("");
   const [target, setTarget] = useState("");
@@ -620,7 +712,9 @@ function ImageRestorePanel() {
       const r = await callHost<{ written: number; skippedExisting: number; bytesWritten: number }>(
         "extract_image_cmd", { path: imagePath.trim(), password: password || null, targetDir: target.trim(), onlyEntry: null, overwrite });
       setResult(`Restored ${r.written} entries (${formatBytes(r.bytesWritten)}), skipped ${r.skippedExisting} existing.`);
-    } catch (e) { setResult(`Restore failed: ${String(e)}`); }
+      addJob({ id: `job-${Date.now()}`, name: "Image restore", scope: "restore", mode: "full", status: "succeeded", destPath: target.trim(), bytes: r.bytesWritten, startedAt: new Date().toISOString(), manifestPath: imagePath.trim() });
+      void notifyCompletion("Image restore", true);
+    } catch (e) { setResult(`Restore failed: ${String(e)}`); void notifyCompletion("Image restore", false); }
     finally { setBusy(false); }
   }
 
@@ -633,7 +727,9 @@ function ImageRestorePanel() {
         targetPath: rawTarget.trim(), confirm: confirmText,
       });
       setResult(`Raw entry restored: ${formatBytes(n)} written to ${rawTarget.trim()}.`);
-    } catch (e) { setResult(`Raw restore failed: ${String(e)}`); }
+      addJob({ id: `job-${Date.now()}`, name: "Raw restore", scope: "restore", mode: "full", status: "succeeded", destPath: rawTarget.trim(), bytes: n, startedAt: new Date().toISOString(), manifestPath: imagePath.trim() });
+      void notifyCompletion("Raw restore", true);
+    } catch (e) { setResult(`Raw restore failed: ${String(e)}`); void notifyCompletion("Raw restore", false); }
     finally { setBusy(false); }
   }
 
@@ -672,7 +768,7 @@ function ImageRestorePanel() {
           <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setTarget(p); }}>Browse…</button>
         </div>
       </div>
-      <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files</label>
+      <Switch checked={overwrite} onChange={setOverwrite} label="Overwrite existing files" />
       <div className="row"><button className="btn-primary" disabled={busy || !imagePath.trim()} onClick={restoreFiles}>Restore image files</button></div>
       <h3>Restore a raw disk/partition entry (hardware-independent)</h3>
       <p className="muted">Writes the raw entry byte-for-byte to a target file or device (e.g. <code>\\.\PhysicalDrive1</code> on Windows, <code>/dev/sdb</code> on Linux). Any compatible hardware works — drivers/boot is the restored OS's own first-boot job. Administrator rights required for devices.</p>
@@ -684,7 +780,7 @@ function ImageRestorePanel() {
   );
 }
 
-function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: string) => void }) {
+function RestorePage({ jobs, setNotice, addJob }: { jobs: BackupJob[]; setNotice: (s: string) => void; addJob: (j: BackupJob) => void }) {
   const [manifest, setManifest] = useState("");
   const [target, setTarget] = useState("");
   const [overwrite, setOverwrite] = useState(false);
@@ -707,10 +803,12 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
     if (!target.trim()) { setResult("Enter a restore target folder first."); return; }
     setBusy(true);
     try {
-      const r = await callHost<{ restored: number; skippedExisting: number }>("restore_files", { manifestPath: manifest.trim(), targetDir: target.trim(), overwrite });
+      const r = await callHost<{ restored: number; skippedExisting: number; bytesRestored?: number }>("restore_files", { manifestPath: manifest.trim(), targetDir: target.trim(), overwrite });
       setResult(`Restored ${r.restored} file(s)` + (r.skippedExisting ? `, skipped ${r.skippedExisting} existing (overwrite was off)` : "") + ".");
+      addJob({ id: `job-${Date.now()}`, name: "Restore", scope: "restore", mode: "full", status: "succeeded", destPath: target.trim(), bytes: r.bytesRestored ?? 0, startedAt: new Date().toISOString(), manifestPath: manifest.trim() });
       setNotice("Restore finished.");
-    } catch (e) { setResult(`Restore failed: ${String(e)}`); }
+      void notifyCompletion("Restore", true);
+    } catch (e) { setResult(`Restore failed: ${String(e)}`); void notifyCompletion("Restore", false); }
     finally { setBusy(false); }
   }
 
@@ -748,12 +846,12 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
             <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setTarget(p); }}>Browse…</button>
           </div>
         </div>
-        <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files at the target (off = skip existing)</label>
+        <Switch checked={overwrite} onChange={setOverwrite} label="Overwrite existing files at the target (off = skip existing)" />
         <p className="muted">Restoring overwrites only files under the target folder you chose. Your originals are never touched.</p>
         <div className="row"><button className="btn-primary" disabled={busy || !manifest.trim()} onClick={restore}>Restore files</button></div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
-      <ImageRestorePanel />
+      <ImageRestorePanel addJob={addJob} />
     </>
   );
 }
@@ -1197,13 +1295,13 @@ function SettingsPage({ setNotice }: { setNotice: (s: string) => void }) {
       <div className="panel">
         <h3>Updates</h3>
         <p className="muted">Current version v{VERSION}. Updates are signed and fetched automatically from this project's GitHub Releases — no downloads to find, no reinstalling. An installed update only asks you to restart the app.</p>
-        <label className="checkline"><input type="checkbox" checked={auto} onChange={(e) => toggleAuto(e.target.checked)} /> Automatic updates (check on launch + every 6 hours)</label>
+        <Switch checked={auto} onChange={(v) => toggleAuto(v)} label="Automatic updates (check on launch + every 6 hours)" />
         <div className="row"><button className="btn-primary" disabled={busy} onClick={checkUpdates}>{busy ? "Checking…" : "Check for updates now"}</button></div>
         {msg && <div className="result-box" role="status">{msg}</div>}
       </div>
       <div className="panel">
         <h3>Notifications</h3>
-        <label className="checkline"><input type="checkbox" checked={notificationsOn} onChange={(e) => void toggleNotifications(e.target.checked)} /> Desktop notifications when a backup or clone finishes</label>
+        <Switch checked={notificationsOn} onChange={(v) => void toggleNotifications(v)} label="Desktop notifications when a backup or clone finishes" />
         <p className="muted">Uses your OS notification center. Off by default; the in-app status notice always shows regardless.</p>
       </div>
       <div className="panel">

@@ -148,6 +148,13 @@
   Windows NSIS (288.4 MB, elevated/perMachine) + MSI (286.3 MB),
   macOS aarch64 DMG (5.1 MB), Linux deb (5 MB) + AppImage (79.8 MB)
   + rpm (5 MB) — all attached to the v0.1.3 GitHub Release.
+- **v1.0.0 major redesign** from owner-supplied frosted-glass dashboard
+  references: translucent blur cards/sidebar over pastel field,
+  mirrored pink↑/blue↓ activity chart fed by real job history
+  (aggregateActivity, TDD'd; restores now recorded as jobs with byte
+  counts — Rust RestoreSummary gained bytesRestored), Summary rail,
+  iOS switches (overwrite/auto-update/notifications), macOS segmented
+  styling. Browser-QA'd Home screenshot. 41 frontend + 25 Rust tests.
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively
