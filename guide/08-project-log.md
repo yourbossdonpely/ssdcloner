@@ -155,6 +155,9 @@
   counts — Rust RestoreSummary gained bytesRestored), Summary rail,
   iOS switches (overwrite/auto-update/notifications), macOS segmented
   styling. Browser-QA'd Home screenshot. 41 frontend + 25 Rust tests.
+- **v1.0.0 multi-OS release completed** (run 48864361084, success):
+  Windows NSIS (288.4 MB) + MSI (286.3 MB), macOS DMG (5.1 MB),
+  Linux deb (5 MB) + AppImage (79.8 MB) + rpm (5 MB).
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively
