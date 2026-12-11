@@ -23,13 +23,18 @@ body {
     radial-gradient(1100px 500px at 85% -10%, rgba(240, 209, 110, 0.20), transparent 60%),
     var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-size: 15px;
+  /* Native-feeling type: Segoe UI Variable on Windows (Fluent), SF Pro on
+     macOS, Inter/Noto Sans on Linux — the OS's own UI font on each platform. */
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Noto Sans", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* ---------- layout ---------- */
 .shell { display: flex; min-height: 100vh; }
-.main { flex: 1; padding: 22px 30px 44px; max-width: 1220px; min-width: 0; }
+.main { flex: 1; padding: 22px 30px 130px; max-width: 1220px; min-width: 0; }
 
 /* ---------- sidebar (deep espresso-gold, glowing animated selector) ---------- */
 .sidebar {
@@ -44,7 +49,6 @@ body {
   top: 0;
   height: 100vh;
 }
-.shell.collapsed .sidebar { width: 76px; align-items: center; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 2px 6px 20px; }
 .brand-icon-img { width: 50px; height: 50px; border-radius: 13px; box-shadow: 0 6px 18px rgba(232, 195, 60, 0.35); }
 .brand-name { display: flex; flex-direction: column; line-height: 1.15; font-weight: 800; font-size: 19px; color: #ffe9a8; letter-spacing: .2px; }
@@ -231,20 +235,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .disk-card.selected { border-color: var(--gold-bright); box-shadow: 0 0 0 3px rgba(232, 195, 60, 0.35), 0 6px 18px rgba(190, 155, 35, 0.18); }
 .disk-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .disk-head-icon { width: 42px; height: 42px; border-radius: 11px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14); }
-.disk-segments { display: flex; height: 20px; border-radius: 999px; overflow: hidden; border: 2px solid #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.10); margin: 4px 0 14px; background: #efe8d2; }
-.disk-seg { height: 100%; border-right: 2px solid #fff; }
-.disk-seg:last-child { border-right: 0; }
 .bar { height: 11px; border-radius: 999px; background: #efe8d2; overflow: hidden; margin: 8px 0; }
 .bar span { display: block; height: 100%; background: linear-gradient(90deg, #dcb12e, #f0d16e); border-radius: 999px; }
 .bar.thin { height: 9px; }
 .disk-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 13px; margin-top: 6px; }
 .partition {
+  display: flex; gap: 13px; align-items: flex-start;
   background: #fffdf8; border: 1.5px solid var(--border); border-radius: 14px; padding: 14px 16px;
-  border-top: 5px solid var(--gold);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
-.partition:hover { border-color: #d8c890; }
+.partition:hover { border-color: #d8c890; transform: translateY(-1px); }
 .partition.selected-tile { border-color: var(--gold-bright); background: #fff8e2; box-shadow: 0 0 0 3px rgba(232, 195, 60, 0.35); }
+.partition-icon { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 11px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); }
+.partition-main { flex: 1; min-width: 0; }
 .partition-name { font-weight: 700; margin-bottom: 2px; display: flex; align-items: center; gap: 8px; color: #3a2d0c; }
 
 /* ---------- reports ---------- */
@@ -255,8 +258,48 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* ---------- about ---------- */
 .about-logo { width: 160px; height: 160px; align-self: center; margin: 6px 0 4px; filter: drop-shadow(0 10px 24px rgba(160, 125, 25, 0.30)); }
 
+/* ---------- native pickers (no web dropdowns) ---------- */
+.picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+.picker-list { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
+.picker-card {
+  display: flex; align-items: center; gap: 13px; text-align: left; width: 100%;
+  background: #fffdf8; border: 1.5px solid var(--border); border-radius: 14px;
+  padding: 13px 15px; font: inherit; color: var(--text); cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+.picker-card:hover { border-color: #d8c890; transform: translateY(-1px); }
+.picker-card.selected { border-color: var(--gold-bright); background: linear-gradient(120deg, #fffdf5, #fdf3d3); box-shadow: 0 0 0 3px rgba(232, 195, 60, 0.35), 0 6px 16px rgba(190, 155, 35, 0.18); }
+.picker-icon { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 11px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); }
+.picker-text { flex: 1; min-width: 0; }
+.picker-text strong { display: block; color: #33270b; font-size: 14.5px; }
+.picker-text small { color: var(--muted); }
+.picker-check {
+  width: 26px; height: 26px; flex: 0 0 auto; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 900; font-size: 14px;
+  background: #efe8d2; color: #b3a075; border: 1.5px solid var(--border);
+  transition: all 0.18s ease;
+}
+.picker-card.selected .picker-check { background: radial-gradient(circle at 35% 30%, #ffd95e, #d9ae2e); color: #fff; border-color: #b8911f; box-shadow: 0 3px 9px rgba(217, 174, 46, 0.45); }
+
+.source-row { display: flex; gap: 10px; align-items: center; }
+.source-row input { flex: 1; }
+
+/* ---------- motion: page transitions + press feedback ---------- */
+.page-wrap { animation: page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+button:active:not(:disabled) { transform: scale(0.98); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--gold-bright); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-wrap, .nav-indicator { animation: none; }
+  .nav-indicator { transition: none; }
+  * { transition-duration: 0.01ms !important; }
+}
+
 @media (max-width: 900px) {
-  .card-grid, .two-col, .options-grid { grid-template-columns: 1fr; }
-  .sidebar { width: 76px; }
-  .brand-name, .nav-foot-label, .sidebar-version { display: none; }
+  .card-grid, .two-col, .options-grid, .picker-grid { grid-template-columns: 1fr; }
 }

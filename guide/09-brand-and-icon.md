@@ -17,6 +17,15 @@ Current theme:
 - Backup page is visual: segmented scope/mode controls, proportional
   partition-layout bar per disk, clickable partition tiles with usage
   bars, sticky action bar with a live summary.
+- Round 2 (v0.1.2, owner feedback): sidebar is permanent (Collapse
+  removed), native OS font stack (Segoe UI Variable / SF Pro /
+  Inter-Noto) at compact desktop density, coloured partition edge bars
+  removed, every web `<select>` dropdown replaced with clickable
+  picker cards / segmented controls / path-row editors, page-transition
+  and press animations added (respecting prefers-reduced-motion).
+  Workflow: 21st-ui-build + frontend-design + frontend-ui-engineering
+  skills, Hasleo/O&O reference screens, system-font research; visually
+  QA'd in a browser preview (Home/Backup/Clone screenshots).
 
 ## App icon (the gold clock-drive)
 

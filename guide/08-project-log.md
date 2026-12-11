@@ -142,3 +142,13 @@
   completed cleanly. Final v0.1.1 assets: Windows NSIS setup (288 MB,
   perMachine/elevated) + MSI (286 MB), macOS aarch64 DMG (5 MB),
   Linux deb (4.9 MB) + AppImage (79.8 MB) + rpm (4.9 MB).
+- **UI round 2 (v0.1.2)**: Collapse removed (permanent sidebar), native
+  OS font stack + compact density, coloured disk-segment bars and
+  partition top-borders removed, all `<select>` dropdowns replaced
+  with GUI pickers (clone source/target disks + partitions, restore
+  history, image contents, VHD source disk, clone mode) and Backup
+  file sources became add/remove path rows. Page-transition/press/
+  hover animations added with reduced-motion support. QA: browser
+  screenshots of Home/Backup/Clone; fixed hardcoded VERSION (tool now
+  syncs App.tsx) and sticky-bar scroll clearance. 33 frontend + 21
+  Rust tests green.

@@ -31,6 +31,16 @@ def bump_cargo(path: Path, version: str) -> None:
     print(f"  {path.relative_to(ROOT)} -> {version}")
 
 
+def bump_app_tsx(version: str) -> None:
+    path = APP / "src" / "App.tsx"
+    text = path.read_text(encoding="utf-8")
+    new, n = re.subn(r'const VERSION = "[^"]+";', f'const VERSION = "{version}";', text, count=1)
+    if n != 1:
+        raise SystemExit(f"Could not find VERSION constant in {path}")
+    path.write_text(new, encoding="utf-8")
+    print(f"  {path.relative_to(ROOT)} -> {version}")
+
+
 def main() -> int:
     if len(sys.argv) != 2 or not re.fullmatch(r"\d+\.\d+\.\d+", sys.argv[1]):
         print(__doc__)
@@ -40,6 +50,7 @@ def main() -> int:
     bump_json(APP / "package.json", version)
     bump_json(APP / "src-tauri" / "tauri.conf.json", version)
     bump_cargo(APP / "src-tauri" / "Cargo.toml", version)
+    bump_app_tsx(version)
     return 0
 
 

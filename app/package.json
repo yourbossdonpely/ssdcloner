@@ -4,7 +4,7 @@
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",

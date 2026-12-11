@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "0.1.0";
+const VERSION = "0.1.2";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -45,8 +45,6 @@ function loadJson<T>(key: string, fallback: T): T {
 function saveJson(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
 }
-
-const SEG_COLORS = ["#3b82c4", "#57a773", "#e0a63c", "#8e6cc8", "#d95f4b", "#3aa6a0", "#5b8dd9", "#c9a86a"];
 
 const GB = 1024 ** 3;
 const SAMPLE_DISKS: DiskInfo[] = [
@@ -99,7 +97,6 @@ function autoUpdateEnabled(): boolean {
 
 export default function App() {
   const [page, setPage] = useState<Page>("home");
-  const [collapsed, setCollapsed] = useState(false);
   const [disks, setDisks] = useState<DiskInfo[]>(SAMPLE_DISKS);
   const [previewMode, setPreviewMode] = useState(true);
   const [jobs, setJobs] = useState<BackupJob[]>(() => loadJson<BackupJob[]>("ssdcloner.jobs", []));
@@ -181,23 +178,22 @@ export default function App() {
   const activeNavIndex = Math.max(0, nav.findIndex((n) => n.id === page));
 
   return (
-    <div className={`shell ${collapsed ? "collapsed" : ""}`}>
+    <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><img className="brand-icon-img" src="/app-icon.png" alt="SSD Cloner by Don PELY logo" />{!collapsed && <span className="brand-name">SSD Cloner<span className="brand-sub">by Don PELY</span></span>}</div>
+        <div className="brand"><img className="brand-icon-img" src="/app-icon.png" alt="SSD Cloner by Don PELY logo" /><span className="brand-name">SSD Cloner<span className="brand-sub">by Don PELY</span></span></div>
         <nav className="nav-list">
           <div className="nav-indicator" style={{ transform: `translateY(${activeNavIndex * 52}px)`, opacity: nav.some((n) => n.id === page) ? 1 : 0 }} />
           {nav.map((n) => (
-            <button key={n.id} className={page === n.id ? "nav-item active" : "nav-item"} onClick={() => { setPage(n.id); setNotice(""); }} title={collapsed ? n.label : undefined}>
+            <button key={n.id} className={page === n.id ? "nav-item active" : "nav-item"} onClick={() => { setPage(n.id); setNotice(""); }}>
               <img className="nav-icon-img" src={`/icons/${n.icon}.png`} alt="" />
-              {!collapsed && <span>{n.label}</span>}
+              <span>{n.label}</span>
             </button>
           ))}
         </nav>
         <div className="sidebar-foot">
-          {!collapsed && <div className="sidebar-version">SSD Cloner by Don PELY · v{VERSION}</div>}
-          <button className={page === "about" ? "nav-item active" : "nav-item"} onClick={() => setPage("about")} title={collapsed ? "About" : undefined}><img className="nav-icon-img" src="/icons/about.png" alt="" />{!collapsed && <span className="nav-foot-label">About</span>}</button>
-          <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")} title={collapsed ? "Settings" : undefined}><img className="nav-icon-img" src="/icons/settings.png" alt="" />{!collapsed && <span className="nav-foot-label">Settings</span>}</button>
-          <button className="nav-item" onClick={() => setCollapsed(!collapsed)} title={collapsed ? "Expand" : "Collapse"}><span className="nav-icon-char">{collapsed ? "▶" : "◀"}</span>{!collapsed && <span className="nav-foot-label">Collapse</span>}</button>
+          <div className="sidebar-version">SSD Cloner by Don PELY · v{VERSION}</div>
+          <button className={page === "about" ? "nav-item active" : "nav-item"} onClick={() => setPage("about")}><img className="nav-icon-img" src="/icons/about.png" alt="" /><span className="nav-foot-label">About</span></button>
+          <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><img className="nav-icon-img" src="/icons/settings.png" alt="" /><span className="nav-foot-label">Settings</span></button>
         </div>
       </aside>
 
@@ -208,6 +204,7 @@ export default function App() {
         </header>
         {notice && <div className="notice" role="status">{notice}</div>}
 
+        <div key={page} className="page-wrap">
         {page === "home" && <Home health={health} jobs={jobs} go={setPage} onRunNow={() => setPage("backup")} />}
         {page === "backup" && <BackupPage disks={disks} jobs={jobs} templates={templates} setTemplates={setTemplates} addJob={(j) => setJobs((p) => [j, ...p])} setNotice={setNotice} />}
         {page === "restore" && <RestorePage jobs={jobs} setNotice={setNotice} />}
@@ -217,6 +214,7 @@ export default function App() {
         {page === "tools" && <ToolsPage disks={disks} jobs={jobs} templates={templates} setTemplates={setTemplates} setNotice={setNotice} goBackup={(t) => { sessionStorage.setItem("ssdcloner.applyTemplate", JSON.stringify(t)); setPage("backup"); }} />}
         {page === "settings" && <SettingsPage setNotice={setNotice} />}
         {page === "about" && <AboutPage />}
+        </div>
       </main>
     </div>
   );
@@ -285,29 +283,24 @@ function DiskCard({ disk, checked, onToggle, selectedPartitions, onTogglePartiti
         {disk.isSystem && <span className="pill gold">system disk</span>}
       </div>
       <div className="bar"><span style={{ width: `${formatPercent(used, disk.sizeBytes)}%` }} /></div>
-      {partitions.length > 0 && (
-        <div className="disk-segments" title="Partition layout (proportional)">
-          {partitions.map((p, i) => (
-            <div key={i} className="disk-seg" style={{ width: `${disk.sizeBytes > 0 ? (p.sizeBytes / disk.sizeBytes) * 100 : 0}%`, background: SEG_COLORS[i % SEG_COLORS.length] }}
-              title={`${p.name}${p.driveLetter ? ` (${p.driveLetter}:)` : ""} — ${formatBytes(p.sizeBytes)}`} />
-          ))}
-        </div>
-      )}
       <div className="disk-parts">
         {partitions.map((p, i) => {
           const key = p.devicePath ?? `${disk.id}:${i}`;
           return (
-          <div key={i} className={`partition ${(selectedPartitions ?? []).includes(key) ? "selected-tile" : ""}`} style={{ borderTopColor: SEG_COLORS[i % SEG_COLORS.length] }}>
-            <div className="partition-name">
-              {onTogglePartition && (
-                <input type="checkbox" checked={(selectedPartitions ?? []).includes(key)} disabled={!p.devicePath}
-                  title={p.devicePath ? `Select partition ${p.devicePath}` : "No raw device path exposed for this partition by the OS"}
-                  onChange={() => onTogglePartition(key)} />
-              )}
-              {p.name}{p.driveLetter ? ` (${p.driveLetter}:)` : ""}
+          <div key={i} className={`partition ${(selectedPartitions ?? []).includes(key) ? "selected-tile" : ""}`}>
+            <img className="partition-icon" src="/icons/backup-drives.png" alt="" />
+            <div className="partition-main">
+              <div className="partition-name">
+                {onTogglePartition && (
+                  <input type="checkbox" checked={(selectedPartitions ?? []).includes(key)} disabled={!p.devicePath}
+                    title={p.devicePath ? `Select partition ${p.devicePath}` : "No raw device path exposed for this partition by the OS"}
+                    onChange={() => onTogglePartition(key)} />
+                )}
+                <span>{p.name}{p.driveLetter ? ` (${p.driveLetter}:)` : ""}</span>
+              </div>
+              <div className="bar thin"><span style={{ width: `${formatPercent(Math.max(0, p.sizeBytes - p.freeBytes), p.sizeBytes)}%` }} /></div>
+              <small className="muted">From {formatBytes(p.sizeBytes)}, {formatBytes(p.freeBytes)} free{p.devicePath ? ` · ${p.devicePath}` : ""}</small>
             </div>
-            <div className="bar thin"><span style={{ width: `${formatPercent(Math.max(0, p.sizeBytes - p.freeBytes), p.sizeBytes)}%` }} /></div>
-            <small className="muted">From {formatBytes(p.sizeBytes)}, {formatBytes(p.freeBytes)} free{p.devicePath ? ` · ${p.devicePath}` : ""}</small>
           </div>
           );
         })}
@@ -325,7 +318,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   const [mode, setMode] = useState<BackupMode>("full");
   const [name, setName] = useState("My files backup");
   const [dest, setDest] = useState("");
-  const [sourcesText, setSourcesText] = useState("");
+  const [sourceRows, setSourceRows] = useState<string[]>([""]);
   const [selectedDisks, setSelectedDisks] = useState<string[]>([]);
   const [selectedPartitions, setSelectedPartitions] = useState<string[]>([]);
   const [compression, setCompression] = useState<"none" | "fast" | "standard" | "maximum">("none");
@@ -347,7 +340,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
     } catch { /* ignore bad template */ }
   }, []);
 
-  const sources = sourcesText.split("\n").map((s) => s.trim()).filter(Boolean);
+  const sources = sourceRows.map((s) => s.trim()).filter(Boolean);
   const prevManifest = useMemo(() => {
     const last = jobs.find((j) => j.manifestPath);
     return last?.manifestPath;
@@ -475,10 +468,17 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
 
       {scope === "files" && (
         <div className="panel">
-          <label>Source files / folders (one path per line)
-            <textarea rows={4} value={sourcesText} onChange={(e) => setSourcesText(e.target.value)} placeholder={"C:\\Users\\you\\Documents\nD:\\Photos"} />
-          </label>
-          <p className="muted">File backup is fully working: copies files and writes a SHA-256 manifest (<code>manifest.json</code>) you can verify and restore from on any OS.</p>
+          <div className="field-label"><img className="field-icon" src="/icons/folder.png" alt="" /> Files &amp; folders to back up</div>
+          {sourceRows.map((v, i) => (
+            <div className="source-row" key={i}>
+              <input value={v} onChange={(e) => setSourceRows((rows) => rows.map((r, idx) => idx === i ? e.target.value : r))}
+                placeholder="C:\Users\you\Documents" aria-label={`Source path ${i + 1}`} />
+              <button type="button" className="btn-mini" disabled={sourceRows.length <= 1}
+                onClick={() => setSourceRows((rows) => rows.filter((_, idx) => idx !== i))}>Remove</button>
+            </div>
+          ))}
+          <div><button type="button" className="btn-ghost" onClick={() => setSourceRows((rows) => [...rows, ""])}>+ Add path</button></div>
+          <p className="muted" style={{ margin: 0 }}>File backup copies these paths and writes a SHA-256 manifest (<code>manifest.json</code>) you can verify and restore from on any OS.</p>
         </div>
       )}
 
@@ -626,11 +626,18 @@ function ImageRestorePanel() {
         <button className="btn-ghost" disabled={busy || !imagePath.trim()} onClick={verify}>Check image integrity</button>
       </div>
       {entries.length > 0 && (
-        <label>Entry
-          <select value={selectedEntry} onChange={(e) => setSelectedEntry(e.target.value)}>
-            {entries.map((e) => <option key={e.path} value={e.path}>{e.path} [{e.kind}] — {formatBytes(e.size)}</option>)}
-          </select>
-        </label>
+        <div>
+          <div className="field-label">Contents of this image</div>
+          <div className="picker-list">
+            {entries.map((e) => (
+              <button key={e.path} type="button" aria-pressed={selectedEntry === e.path} className={selectedEntry === e.path ? "picker-card selected" : "picker-card"} onClick={() => setSelectedEntry(e.path)}>
+                <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                <span className="picker-text"><strong>{e.path}</strong><small>[{e.kind}] · {formatBytes(e.size)}</small></span>
+                <span className="picker-check">✓</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       <label>Restore files to folder<input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" /></label>
       <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files</label>
@@ -680,12 +687,18 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
       <SectionTitle>Restore</SectionTitle>
       <div className="panel">
         {jobs.some((j) => j.manifestPath) && (
-          <label>Backup set from history
-            <select value={manifest} onChange={(e) => setManifest(e.target.value)}>
-              <option value="">Choose a manifest…</option>
-              {jobs.filter((j) => j.manifestPath).map((j) => <option key={j.id} value={j.manifestPath}>{j.name} — {new Date(j.startedAt).toLocaleString()}</option>)}
-            </select>
-          </label>
+          <div>
+            <div className="field-label">Your backup sets</div>
+            <div className="picker-list">
+              {jobs.filter((j) => j.manifestPath).map((j) => (
+                <button key={j.id} type="button" aria-pressed={manifest === j.manifestPath} className={manifest === j.manifestPath ? "picker-card selected" : "picker-card"} onClick={() => setManifest(j.manifestPath ?? "")}>
+                  <img className="picker-icon" src="/icons/archive.png" alt="" />
+                  <span className="picker-text"><strong>{j.name}</strong><small>{new Date(j.startedAt).toLocaleString()} · {j.scope}/{j.mode}</small></span>
+                  <span className="picker-check">✓</span>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         <label>Manifest (manifest.json) path<input value={manifest} onChange={(e) => setManifest(e.target.value)} placeholder="D:\Backups\my-backup\manifest.json" /></label>
         <p className="muted">Keep all files of a backup set together — incremental/differential restores need their chain. A checksum match proves integrity; always test-restore one file and open it.</p>
@@ -761,38 +774,76 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
   }
 
   const allPartitions = disks.flatMap((d) => (d.partitions ?? []).filter((p) => p.devicePath).map((p) => ({ disk: d.name, path: p.devicePath as string, name: p.name, sizeBytes: p.sizeBytes })));
-  const partitionOptions = (sel: string) => allPartitions.map((p) => (
-    <option key={p.path} value={p.path}>{p.path} — {p.name} ({formatBytes(p.sizeBytes)}) on {p.disk}{p.path === sel ? "" : ""}</option>
-  ));
 
-  const opts = (sel: string) => disks.map((d) => <option key={d.id} value={d.id}>{d.name} — {formatBytes(d.sizeBytes)}{d.id === sel ? "" : ""}</option>);
+
 
   return (
     <>
       <SectionTitle>Clone &amp; migrate</SectionTitle>
       <p className="muted">Copy a whole disk or a single partition one-to-one onto a larger or faster drive. Cloning writes directly to the target — verify serial numbers, not just sizes (two drives can share a model name). Administrator/root rights are required for physical devices.</p>
       <div className="panel">
-        <label>Clone mode
-          <select value={cloneMode} onChange={(e) => setCloneMode(e.target.value as "disk" | "partition")}>
-            <option value="disk">Whole disk</option>
-            <option value="partition">Single partition</option>
-          </select>
-        </label>
+        <div className="field-label">What do you want to clone?</div>
+        <div className="segmented" role="group" aria-label="Clone mode">
+          <button type="button" className={cloneMode === "disk" ? "seg-btn active" : "seg-btn"} onClick={() => setCloneMode("disk")}>Whole disk</button>
+          <button type="button" className={cloneMode === "partition" ? "seg-btn active" : "seg-btn"} onClick={() => setCloneMode("partition")}>Single partition</button>
+        </div>
       </div>
       {cloneMode === "partition" ? (
-        <div className="panel two-col">
-          <label>Source partition<select value={srcPart} onChange={(e) => setSrcPart(e.target.value)}><option value="">Choose…</option>{partitionOptions(srcPart)}</select></label>
-          <label>Target partition<select value={dstPart} onChange={(e) => setDstPart(e.target.value)}><option value="">Choose…</option>{partitionOptions(dstPart)}</select></label>
+        <div className="picker-grid">
+          <div>
+            <div className="field-label">Source partition</div>
+            <div className="picker-list">
+              {allPartitions.map((p) => (
+                <button key={p.path} type="button" aria-pressed={srcPart === p.path} className={srcPart === p.path ? "picker-card selected" : "picker-card"} onClick={() => setSrcPart(p.path)}>
+                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                  <span className="picker-text"><strong>{p.name} ({p.path})</strong><small>{formatBytes(p.sizeBytes)} · on {p.disk}</small></span>
+                  <span className="picker-check">✓</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="field-label">Target partition</div>
+            <div className="picker-list">
+              {allPartitions.map((p) => (
+                <button key={p.path} type="button" aria-pressed={dstPart === p.path} className={dstPart === p.path ? "picker-card selected" : "picker-card"} onClick={() => setDstPart(p.path)}>
+                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                  <span className="picker-text"><strong>{p.name} ({p.path})</strong><small>{formatBytes(p.sizeBytes)} · on {p.disk}</small></span>
+                  <span className="picker-check">✓</span>
+                </button>
+              ))}
+            </div>
+          </div>
           {srcPart && dstPart && srcPart === dstPart && <div className="result-box error">Source and target partitions must be different.</div>}
           {allPartitions.length === 0 && <p className="muted">No partitions with raw device paths were reported by the OS.</p>}
         </div>
       ) : (
-        <>
-      <div className="panel two-col">
-        <label>Source disk<select value={srcId} onChange={(e) => setSrcId(e.target.value)}>{opts(srcId)}</select></label>
-        <label>Target disk<select value={dstId} onChange={(e) => setDstId(e.target.value)}>{opts(dstId)}</select></label>
-      </div>
-        </>
+        <div className="picker-grid">
+          <div>
+            <div className="field-label">Source disk</div>
+            <div className="picker-list">
+              {disks.map((d) => (
+                <button key={d.id} type="button" aria-pressed={srcId === d.id} className={srcId === d.id ? "picker-card selected" : "picker-card"} onClick={() => setSrcId(d.id)}>
+                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                  <span className="picker-text"><strong>{d.name}</strong><small>{formatBytes(d.sizeBytes)}{d.serial ? ` · Serial ${d.serial}` : ""}{d.isSystem ? " · system disk" : ""}</small></span>
+                  <span className="picker-check">✓</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="field-label">Target disk</div>
+            <div className="picker-list">
+              {disks.map((d) => (
+                <button key={d.id} type="button" aria-pressed={dstId === d.id} className={dstId === d.id ? "picker-card selected" : "picker-card"} onClick={() => setDstId(d.id)}>
+                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                  <span className="picker-text"><strong>{d.name}</strong><small>{formatBytes(d.sizeBytes)}{d.serial ? ` · Serial ${d.serial}` : ""}{d.isSystem ? " · system disk" : ""}</small></span>
+                  <span className="picker-check">✓</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
       {cloneMode === "disk" && source && <DiskCard disk={source} checked={false} />}
       {cloneMode === "disk" && target && <DiskCard disk={target} checked={false} />}
@@ -971,11 +1022,18 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
       <div className="panel">
         <h3>Export disk to VHD (fixed virtual disk)</h3>
         <p className="muted">Streams a whole physical disk into a standard fixed-format VHD file (raw bytes + 512-byte footer) for virtual machines and archival. Administrator rights required.</p>
-        <label>Source disk
-          <select value={vhdDiskId} onChange={(e) => setVhdDiskId(e.target.value)}>
-            {disks.map((d) => <option key={d.id} value={d.id}>{d.name} — {formatBytes(d.sizeBytes)}</option>)}
-          </select>
-        </label>
+        <div>
+          <div className="field-label">Source disk</div>
+          <div className="picker-list">
+            {disks.map((d) => (
+              <button key={d.id} type="button" aria-pressed={vhdDiskId === d.id} className={vhdDiskId === d.id ? "picker-card selected" : "picker-card"} onClick={() => setVhdDiskId(d.id)}>
+                <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+                <span className="picker-text"><strong>{d.name}</strong><small>{formatBytes(d.sizeBytes)}{d.serial ? ` · Serial ${d.serial}` : ""}</small></span>
+                <span className="picker-check">✓</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <label>Destination .vhd path<input value={vhdDest} onChange={(e) => setVhdDest(e.target.value)} placeholder="D:\Images\disk0.vhd" /></label>
         <div className="row"><button className="btn-ghost" disabled={!vhdDest.trim() || !vhdDiskId} onClick={exportVhd}>Export fixed VHD</button></div>
         <label>Destination .vhdx path (dynamic — uses Windows Convert-VHD, administrator required)
