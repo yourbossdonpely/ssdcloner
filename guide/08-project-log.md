@@ -144,6 +144,10 @@
   used refused with target untouched, smart/exact resized clones
   byte-verified, no-confirm refused. Browser QA of Clone partition
   page with resizer. Rust 25/25, frontend 33/33.
+- **v0.1.3 multi-OS release completed** (run 48679852782, success):
+  Windows NSIS (288.4 MB, elevated/perMachine) + MSI (286.3 MB),
+  macOS aarch64 DMG (5.1 MB), Linux deb (5 MB) + AppImage (79.8 MB)
+  + rpm (5 MB) — all attached to the v0.1.3 GitHub Release.
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively
