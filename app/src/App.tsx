@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import { formatBytes, formatPercent } from "./lib/format";
-import { validateClonePlan, type DiskInfo } from "./lib/clonePlan";
+import { validateClonePlan, validatePartitionClonePlan, type DiskInfo } from "./lib/clonePlan";
 import { backupHealth, completionNotification, isScheduleDue, planRetention, type BackupJob, type BackupMode, type BackupScope, type Schedule } from "./lib/backupJob";
 import { isUpdateAvailable } from "./lib/updater";
 
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -51,14 +51,14 @@ const SAMPLE_DISKS: DiskInfo[] = [
   {
     id: "sample0", name: "Sample System SSD (preview)", sizeBytes: 512 * GB, usedBytes: 380 * GB, isSystem: true, serial: "SAMPLE0",
     partitions: [
-      { name: "EFI system partition", sizeBytes: 260 * 1024 ** 2, freeBytes: 180 * 1024 ** 2, driveLetter: null, isSystem: true },
-      { name: "Basic data partition (C:)", sizeBytes: 480 * GB, freeBytes: 100 * GB, driveLetter: "C", isSystem: true },
+      { name: "EFI system partition", sizeBytes: 260 * 1024 ** 2, freeBytes: 180 * 1024 ** 2, driveLetter: null, isSystem: true, devicePath: null },
+      { name: "Basic data partition (C:)", sizeBytes: 480 * GB, freeBytes: 100 * GB, driveLetter: "C", isSystem: true, devicePath: "\\\\.\\C:" },
     ],
   },
   {
     id: "sample1", name: "Sample Data Drive (preview)", sizeBytes: 2048 * GB, usedBytes: 900 * GB, isSystem: false, serial: "SAMPLE1",
     partitions: [
-      { name: "Basic data partition (D:)", sizeBytes: 2047 * GB, freeBytes: 1100 * GB, driveLetter: "D", isSystem: false },
+      { name: "Basic data partition (D:)", sizeBytes: 2047 * GB, freeBytes: 1100 * GB, driveLetter: "D", isSystem: false, devicePath: "\\\\.\\D:" },
     ],
   },
 ];
@@ -88,6 +88,24 @@ async function runUpdateCheck(manual: boolean): Promise<string> {
       ? `Update check unavailable: ${String(e)}. If the maintainer has not set the updater pubkey yet (guide/04), updates stay disabled by design.`
       : "";
   }
+}
+
+/** Native folder picker (desktop). Returns null when cancelled/unavailable. */
+async function pickFolder(): Promise<string | null> {
+  try {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({ directory: true, multiple: false });
+    return typeof r === "string" ? r : null;
+  } catch { return null; }
+}
+
+/** Native file picker (desktop). Returns null when cancelled/unavailable. */
+async function pickFile(): Promise<string | null> {
+  try {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const r = await open({ multiple: false });
+    return typeof r === "string" ? r : null;
+  } catch { return null; }
 }
 
 const AUTO_UPDATE_KEY = "ssdcloner.autoUpdate";
@@ -508,7 +526,12 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         <div className="field-label"><img className="field-icon" src="/icons/folder.png" alt="" /> Where should it go?</div>
         <div className="two-col">
           <label>Task name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Documents weekly" /></label>
-          <label>Destination<input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup (or …\backup.scimg for images)" /></label>
+          <div><div className="field-label" style={{ marginBottom: 7 }}>Destination</div>
+            <div className="source-row">
+              <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="D:\Backups\my-backup (or …\backup.scimg for images)" aria-label="Destination" />
+              <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setDest(p); }}>Browse…</button>
+            </div>
+          </div>
         </div>
         <p className="muted" style={{ margin: 0 }}>Tip: a network share (<code>\\server\backups</code>) or a OneDrive/Google Drive sync folder works as a destination too.</p>
       </div>
@@ -617,8 +640,12 @@ function ImageRestorePanel() {
   return (
     <div className="panel">
       <h3>Restore from an image (.scimg)</h3>
-      <label>Image path (any part, e.g. backup.scimg.part001)
-        <input value={imagePath} onChange={(e) => setImagePath(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg.part001" /></label>
+      <div><div className="field-label" style={{ marginBottom: 7 }}>Image path (any part, e.g. backup.scimg.part001)</div>
+        <div className="source-row">
+          <input value={imagePath} onChange={(e) => setImagePath(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg.part001" aria-label="Image path" />
+          <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setImagePath(p); }}>Browse…</button>
+        </div>
+      </div>
       <label>Image password (if encrypted)
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty if unencrypted" /></label>
       <div className="row">
@@ -639,7 +666,12 @@ function ImageRestorePanel() {
           </div>
         </div>
       )}
-      <label>Restore files to folder<input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" /></label>
+      <div><div className="field-label" style={{ marginBottom: 7 }}>Restore files to folder</div>
+        <div className="source-row">
+          <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" aria-label="Restore target folder" />
+          <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setTarget(p); }}>Browse…</button>
+        </div>
+      </div>
       <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files</label>
       <div className="row"><button className="btn-primary" disabled={busy || !imagePath.trim()} onClick={restoreFiles}>Restore image files</button></div>
       <h3>Restore a raw disk/partition entry (hardware-independent)</h3>
@@ -700,12 +732,22 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
             </div>
           </div>
         )}
-        <label>Manifest (manifest.json) path<input value={manifest} onChange={(e) => setManifest(e.target.value)} placeholder="D:\Backups\my-backup\manifest.json" /></label>
+        <div><div className="field-label" style={{ marginBottom: 7 }}>Manifest (manifest.json) path</div>
+          <div className="source-row">
+            <input value={manifest} onChange={(e) => setManifest(e.target.value)} placeholder="D:\Backups\my-backup\manifest.json" aria-label="Manifest path" />
+            <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setManifest(p); }}>Browse…</button>
+          </div>
+        </div>
         <p className="muted">Keep all files of a backup set together — incremental/differential restores need their chain. A checksum match proves integrity; always test-restore one file and open it.</p>
         <div className="row">
           <button className="btn-ghost" disabled={busy || !manifest.trim()} onClick={verify}>Check image integrity</button>
         </div>
-        <label>Restore target folder<input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" /></label>
+        <div><div className="field-label" style={{ marginBottom: 7 }}>Restore target folder</div>
+          <div className="source-row">
+            <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="D:\Restored" aria-label="Restore target folder" />
+            <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setTarget(p); }}>Browse…</button>
+          </div>
+        </div>
         <label className="checkline"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Overwrite existing files at the target (off = skip existing)</label>
         <p className="muted">Restoring overwrites only files under the target folder you chose. Your originals are never touched.</p>
         <div className="row"><button className="btn-primary" disabled={busy || !manifest.trim()} onClick={restore}>Restore files</button></div>
@@ -719,147 +761,212 @@ function RestorePage({ jobs, setNotice }: { jobs: BackupJob[]; setNotice: (s: st
 function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: string) => void }) {
   const [srcId, setSrcId] = useState(disks[0]?.id ?? "");
   const [dstId, setDstId] = useState(disks[1]?.id ?? "");
-  const [confirm, setConfirm] = useState(false);
   const [cloneMode, setCloneMode] = useState<"disk" | "partition">("disk");
-  const [delta, setDelta] = useState(false);
+  const [execMode, setExecMode] = useState<"smart" | "exact">("smart");
   const [confirmText, setConfirmText] = useState("");
+  const [showConfirm, setShowConfirm] = useState(false);
   const [srcPart, setSrcPart] = useState("");
   const [dstPart, setDstPart] = useState("");
+  const [resizeGiB, setResizeGiB] = useState<number | null>(null);
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const GiB = 1024 ** 3;
   const source = disks.find((d) => d.id === srcId) ?? null;
   const target = disks.find((d) => d.id === dstId) ?? null;
-  const errors = validateClonePlan(source, target);
+  const allPartitions = disks.flatMap((d) => (d.partitions ?? []).filter((p) => p.devicePath).map((p) => ({ disk: d, path: p.devicePath as string, name: p.name, sizeBytes: p.sizeBytes, freeBytes: p.freeBytes })));
+  const srcPartObj = allPartitions.find((p) => p.path === srcPart) ?? null;
+  const dstPartObj = allPartitions.find((p) => p.path === dstPart) ?? null;
+
+  const srcUsedBytes = srcPartObj ? Math.max(0, srcPartObj.sizeBytes - srcPartObj.freeBytes) : 0;
+  const srcSizeGiB = srcPartObj ? srcPartObj.sizeBytes / GiB : 0;
+  const minResizeGiB = srcPartObj ? Math.max(0, (srcUsedBytes / GiB) * 1.02) : 0;
+  const resizedGiB = resizeGiB ?? srcSizeGiB;
+  const resizedBytes = Math.round(resizedGiB * GiB);
+  const isResized = srcPartObj ? resizedBytes < srcPartObj.sizeBytes : false;
+
+  const diskErrors = validateClonePlan(source, target);
+  const partErrors = validatePartitionClonePlan(
+    srcPartObj ? { name: srcPartObj.name, sizeBytes: srcPartObj.sizeBytes, freeBytes: srcPartObj.freeBytes, driveLetter: null, isSystem: false, devicePath: srcPartObj.path } : null,
+    dstPartObj ? { name: dstPartObj.name, sizeBytes: dstPartObj.sizeBytes, freeBytes: dstPartObj.freeBytes, driveLetter: null, isSystem: false, devicePath: dstPartObj.path } : null,
+    resizedBytes,
+  );
+  const errors = cloneMode === "disk" ? diskErrors : partErrors;
 
   async function dryRun() {
+    if (cloneMode === "partition") {
+      setResult(partErrors.length === 0 && srcPartObj && dstPartObj
+        ? `Dry-run OK: ${srcPartObj.name} (${formatBytes(srcPartObj.sizeBytes)}, ${formatBytes(srcUsedBytes)} used) → ${dstPartObj.name} (${formatBytes(dstPartObj.sizeBytes)}) at ${formatBytes(resizedBytes)}${isResized ? " (resized)" : ""}, mode: ${execMode}. Administrator rights required for physical partitions.`
+        : `Dry-run found problems:\n${partErrors.join("\n")}`);
+      return;
+    }
     if (!source || !target) { setResult("Select source and target disks first."); return; }
     try {
-      const errs = await callHost<string[]>("validate_clone_plan_cmd", { source, target }).catch(() => errors);
+      const errs = await callHost<string[]>("validate_clone_plan_cmd", { source, target }).catch(() => diskErrors);
       setResult(errs.length === 0
-        ? `Dry-run OK: ${source.name} (${formatBytes(source.sizeBytes)}) → ${target.name} (${formatBytes(target.sizeBytes)}). Serials: ${source.serial ?? "n/a"} → ${target.serial ?? "n/a"}. Type CLONE below and press Clone to execute (administrator rights required for physical disks).`
+        ? `Dry-run OK: ${source.name} (${formatBytes(source.sizeBytes)}) → ${target.name} (${formatBytes(target.sizeBytes)}). Serials: ${source.serial ?? "n/a"} → ${target.serial ?? "n/a"}. Press Review & clone to confirm (administrator rights required).`
         : `Dry-run found problems:\n${errs.join("\n")}`);
     } catch (e) { setResult(String(e)); }
   }
 
   async function execute() {
+    setShowConfirm(false);
     setBusy(true);
     try {
+      type Summary = { bytesCopied: number; blocksTotal: number; blocksCopied: number; blocksSkippedUnchanged: number; blocksSkippedZero: number };
       if (cloneMode === "partition") {
-        if (!srcPart || !dstPart || srcPart === dstPart) { setResult("Choose two different source and target partitions."); return; }
-        const r = await callHost<number | { bytesCopied: number; blocksTotal: number; blocksCopied: number; blocksSkippedUnchanged: number }>(
-          "clone_partition", { sourceDevice: srcPart, targetDevice: dstPart, confirm: confirmText, delta });
-        setResult(typeof r === "number"
-          ? `Partition cloned: ${formatBytes(r)} copied (${srcPart} → ${dstPart}).`
-          : `Delta partition clone: ${formatBytes(r.bytesCopied)} copied, ${r.blocksCopied}/${r.blocksTotal} blocks written (${r.blocksSkippedUnchanged} unchanged skipped).`);
+        if (!srcPartObj || !dstPartObj) { setResult("Choose source and target partitions."); return; }
+        const s = await callHost<Summary>("clone_partition", {
+          sourceDevice: srcPart, targetDevice: dstPart, confirm: confirmText, mode: execMode,
+          resizedBytes, sourceUsed: srcUsedBytes, targetSize: dstPartObj.sizeBytes,
+        });
+        setResult(
+          `Partition cloned (${execMode}): ${formatBytes(s.bytesCopied)} copied, ${s.blocksCopied}/${s.blocksTotal} blocks written ` +
+          `(${s.blocksSkippedUnchanged} unchanged + ${s.blocksSkippedZero} zero blocks skipped). ${srcPart} → ${dstPart} at ${formatBytes(resizedBytes)}.` +
+          (isResized ? " Resized clone: run your OS disk-check (chkdsk / fsck) on the target partition afterwards." : ""),
+        );
         setNotice("Partition clone finished.");
         void notifyCompletion("Partition clone", true);
         return;
       }
       if (!source || !target) return;
-      if (delta) {
-        const s = await callHost<{ bytesCopied: number; blocksTotal: number; blocksCopied: number; blocksSkippedUnchanged: number }>(
-          "clone_disk_delta", { source, target, confirm: confirmText });
-        setResult(`Delta disk clone: ${formatBytes(s.bytesCopied)} copied, ${s.blocksCopied}/${s.blocksTotal} blocks written (${s.blocksSkippedUnchanged} unchanged blocks skipped). ${source.name} → ${target.name}.`);
-      } else {
-        const n = await callHost<number>("execute_disk_clone", { source, target, confirm: confirmText });
-        setResult(`Disk cloned: ${formatBytes(n)} copied (${source.name} → ${target.name}). Verify the target boots / check its partitions before trusting it.`);
-      }
+      const s = await callHost<Summary>("execute_disk_clone", { source, target, confirm: confirmText, mode: execMode });
+      setResult(`Disk cloned (${execMode}): ${formatBytes(s.bytesCopied)} copied, ${s.blocksCopied}/${s.blocksTotal} blocks written (${s.blocksSkippedUnchanged} unchanged + ${s.blocksSkippedZero} zero blocks skipped). ${source.name} → ${target.name}. Verify the target boots / check its partitions before trusting it.`);
       setNotice("Disk clone finished.");
       void notifyCompletion("Disk clone", true);
     } catch (e) {
-      setResult(`Clone failed: ${String(e)}. Physical disks need administrator/root rights; nothing shows as success unless every byte was written.`);
+      setResult(`Clone failed: ${String(e)}. Physical disks/partitions need administrator rights; success is only reported when every required byte was written.`);
       void notifyCompletion(cloneMode === "partition" ? "Partition clone" : "Disk clone", false);
     } finally { setBusy(false); }
   }
 
-  const allPartitions = disks.flatMap((d) => (d.partitions ?? []).filter((p) => p.devicePath).map((p) => ({ disk: d.name, path: p.devicePath as string, name: p.name, sizeBytes: p.sizeBytes })));
-
-
+  const pickerBtn = (selected: boolean, onClick: () => void, title: string, sub: string) => (
+    <button type="button" aria-pressed={selected} className={selected ? "picker-card selected" : "picker-card"} onClick={onClick}>
+      <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
+      <span className="picker-text"><strong>{title}</strong><small>{sub}</small></span>
+      <span className="picker-check">✓</span>
+    </button>
+  );
 
   return (
     <>
       <SectionTitle>Clone &amp; migrate</SectionTitle>
-      <p className="muted">Copy a whole disk or a single partition one-to-one onto a larger or faster drive. Cloning writes directly to the target — verify serial numbers, not just sizes (two drives can share a model name). Administrator/root rights are required for physical devices.</p>
+      <p className="muted">Copy a whole disk or a single partition onto a larger or faster drive. A partition can be <strong>resized smaller</strong> as long as it stays above the space actually used — e.g. a 703 GiB partition with 400 GiB used fits on a 500 GiB target at 450 GiB. The target is completely wiped. Verify serial numbers, not just sizes. Administrator rights are required for physical devices.</p>
       <div className="panel">
         <div className="field-label">What do you want to clone?</div>
         <div className="segmented" role="group" aria-label="Clone mode">
           <button type="button" className={cloneMode === "disk" ? "seg-btn active" : "seg-btn"} onClick={() => setCloneMode("disk")}>Whole disk</button>
           <button type="button" className={cloneMode === "partition" ? "seg-btn active" : "seg-btn"} onClick={() => setCloneMode("partition")}>Single partition</button>
         </div>
-      </div>
-      {cloneMode === "partition" ? (
-        <div className="picker-grid">
-          <div>
-            <div className="field-label">Source partition</div>
-            <div className="picker-list">
-              {allPartitions.map((p) => (
-                <button key={p.path} type="button" aria-pressed={srcPart === p.path} className={srcPart === p.path ? "picker-card selected" : "picker-card"} onClick={() => setSrcPart(p.path)}>
-                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
-                  <span className="picker-text"><strong>{p.name} ({p.path})</strong><small>{formatBytes(p.sizeBytes)} · on {p.disk}</small></span>
-                  <span className="picker-check">✓</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="field-label">Target partition</div>
-            <div className="picker-list">
-              {allPartitions.map((p) => (
-                <button key={p.path} type="button" aria-pressed={dstPart === p.path} className={dstPart === p.path ? "picker-card selected" : "picker-card"} onClick={() => setDstPart(p.path)}>
-                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
-                  <span className="picker-text"><strong>{p.name} ({p.path})</strong><small>{formatBytes(p.sizeBytes)} · on {p.disk}</small></span>
-                  <span className="picker-check">✓</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          {srcPart && dstPart && srcPart === dstPart && <div className="result-box error">Source and target partitions must be different.</div>}
-          {allPartitions.length === 0 && <p className="muted">No partitions with raw device paths were reported by the OS.</p>}
+        <div className="field-label" style={{ marginTop: 6 }}>Clone method</div>
+        <div className="segmented" role="group" aria-label="Clone method">
+          <button type="button" className={execMode === "smart" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("smart")}>Smart clone (faster)</button>
+          <button type="button" className={execMode === "exact" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("exact")}>Byte-by-byte (exact)</button>
         </div>
+        <p className="muted" style={{ margin: 0 }}>
+          {execMode === "smart"
+            ? "Smart: skips blocks that are already identical on the target and all-zero blocks — much faster for repeat clones."
+            : "Byte-by-byte: copies every byte exactly as-is, including empty space. Slowest, most faithful."}
+        </p>
+      </div>
+
+      {cloneMode === "partition" ? (
+        <>
+          <div className="picker-grid">
+            <div>
+              <div className="field-label">Source partition</div>
+              <div className="picker-list">
+                {allPartitions.map((p) => pickerBtn(srcPart === p.path, () => { setSrcPart(p.path); setResizeGiB(null); }, `${p.name} (${p.path})`, `${formatBytes(p.sizeBytes)} · ${formatBytes(Math.max(0, p.sizeBytes - p.freeBytes))} used · on ${p.disk.name}`))}
+              </div>
+            </div>
+            <div>
+              <div className="field-label">Target partition</div>
+              <div className="picker-list">
+                {allPartitions.map((p) => pickerBtn(dstPart === p.path, () => setDstPart(p.path), `${p.name} (${p.path})`, `${formatBytes(p.sizeBytes)} · on ${p.disk.name}`))}
+              </div>
+            </div>
+          </div>
+          {allPartitions.length === 0 && <p className="muted">No partitions with raw device paths were reported by the OS.</p>}
+
+          {srcPartObj && (
+            <div className="panel">
+              <div className="field-label"><img className="field-icon" src="/icons/split.png" alt="" /> Target size for the cloned partition</div>
+              <div className="resize-row">
+                <input type="range" min={Math.floor(minResizeGiB * 2) / 2} max={Math.floor(srcSizeGiB)} step={0.5}
+                  value={resizedGiB} disabled={srcPartObj.freeBytes <= 0}
+                  onChange={(e) => setResizeGiB(Number(e.target.value))} aria-label="Cloned partition size in GiB" />
+                <input type="number" min={Math.ceil(minResizeGiB)} max={Math.floor(srcSizeGiB)} step={0.5}
+                  value={Number(resizedGiB.toFixed(1))} disabled={srcPartObj.freeBytes <= 0}
+                  onChange={(e) => setResizeGiB(Number(e.target.value))} aria-label="Cloned partition size (GiB)" style={{ width: 130 }} />
+                <span className="muted">GiB</span>
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                Used on source: <strong>{formatBytes(srcUsedBytes)}</strong> · Source: <strong>{formatBytes(srcPartObj.sizeBytes)}</strong>
+                {dstPartObj ? <> · Target: <strong>{formatBytes(dstPartObj.sizeBytes)}</strong></> : null}
+                {isResized ? <> · Cloning at <strong>{formatBytes(resizedBytes)}</strong> (resized — run disk-check on the target afterwards)</> : " · full size"}
+                {srcPartObj.freeBytes <= 0 ? " · No free space reported, so shrinking is unavailable for this partition." : ""}
+              </p>
+            </div>
+          )}
+        </>
       ) : (
         <div className="picker-grid">
           <div>
             <div className="field-label">Source disk</div>
             <div className="picker-list">
-              {disks.map((d) => (
-                <button key={d.id} type="button" aria-pressed={srcId === d.id} className={srcId === d.id ? "picker-card selected" : "picker-card"} onClick={() => setSrcId(d.id)}>
-                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
-                  <span className="picker-text"><strong>{d.name}</strong><small>{formatBytes(d.sizeBytes)}{d.serial ? ` · Serial ${d.serial}` : ""}{d.isSystem ? " · system disk" : ""}</small></span>
-                  <span className="picker-check">✓</span>
-                </button>
-              ))}
+              {disks.map((d) => pickerBtn(srcId === d.id, () => setSrcId(d.id), d.name, `${formatBytes(d.sizeBytes)}${d.serial ? ` · Serial ${d.serial}` : ""}${d.isSystem ? " · system disk" : ""}`))}
             </div>
           </div>
           <div>
             <div className="field-label">Target disk</div>
             <div className="picker-list">
-              {disks.map((d) => (
-                <button key={d.id} type="button" aria-pressed={dstId === d.id} className={dstId === d.id ? "picker-card selected" : "picker-card"} onClick={() => setDstId(d.id)}>
-                  <img className="picker-icon" src="/icons/backup-drives.png" alt="" />
-                  <span className="picker-text"><strong>{d.name}</strong><small>{formatBytes(d.sizeBytes)}{d.serial ? ` · Serial ${d.serial}` : ""}{d.isSystem ? " · system disk" : ""}</small></span>
-                  <span className="picker-check">✓</span>
-                </button>
-              ))}
+              {disks.map((d) => pickerBtn(dstId === d.id, () => setDstId(d.id), d.name, `${formatBytes(d.sizeBytes)}${d.serial ? ` · Serial ${d.serial}` : ""}${d.isSystem ? " · system disk" : ""}`))}
             </div>
           </div>
         </div>
       )}
+
       {cloneMode === "disk" && source && <DiskCard disk={source} checked={false} />}
       {cloneMode === "disk" && target && <DiskCard disk={target} checked={false} />}
-      {cloneMode === "disk" && (errors.length > 0 ? (
+      {errors.length > 0 ? (
         <div className="result-box error" role="alert">{errors.map((e) => <div key={e}>⚠ {e}</div>)}</div>
-      ) : source && target ? (
-        <div className="result-box ok">Plan passes all safety checks: different disks, target capacity sufficient, target is not the running system disk.</div>
-      ) : null)}
-      <label className="checkline"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I understand the target will be overwritten</label>
-      <label className="checkline"><input type="checkbox" checked={delta} onChange={(e) => setDelta(e.target.checked)} /> Delta clone — only write changed blocks (much faster for repeat clones onto the same target)</label>
-      <label>Type CLONE to confirm<input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" /></label>
+      ) : (cloneMode === "disk" ? (source && target) : (srcPartObj && dstPartObj)) ? (
+        <div className="result-box ok">Plan passes all safety checks.</div>
+      ) : null}
+
       <div className="row">
         <button className="btn-ghost" onClick={dryRun}>Dry-run plan</button>
-        <button className="btn-primary" disabled={busy || !confirm || confirmText.trim().toUpperCase() !== "CLONE" || (cloneMode === "disk" && errors.length > 0) || (cloneMode === "partition" && (!srcPart || !dstPart || srcPart === dstPart))} onClick={execute}>{busy ? "Cloning…" : cloneMode === "partition" ? "Clone partition" : "Clone disk"}</button>
+        <button className="btn-primary" disabled={busy || errors.length > 0 || (cloneMode === "partition" && (!srcPartObj || !dstPartObj))}
+          onClick={() => { setConfirmText(""); setShowConfirm(true); }}>
+          {busy ? "Cloning…" : "Review & clone…"}
+        </button>
       </div>
       {result && <div className="result-box" role="status" style={{ whiteSpace: "pre-line" }}>{result}</div>}
+
+      {showConfirm && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="clone-wipe-title" onClick={() => setShowConfirm(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <img className="modal-icon" src="/icons/recovery.png" alt="" />
+            <h3 id="clone-wipe-title">This will erase the target{cloneMode === "partition" ? " partition" : " disk"}</h3>
+            <p>
+              Everything on <strong>{cloneMode === "partition" ? `${dstPartObj?.name} (${dstPart})` : `${target?.name} — ${target?.serial ?? ""}`}</strong> will be
+              permanently wiped and replaced by {cloneMode === "partition" ? `${srcPartObj?.name} (${srcPart})` : source?.name}. This cannot be undone.
+            </p>
+            <p className="muted">
+              Method: {execMode === "smart" ? "Smart clone (faster, skips unchanged/zero blocks)" : "Byte-by-byte exact copy"}
+              {cloneMode === "partition" ? ` · Target size: ${formatBytes(resizedBytes)}${isResized ? " (resized — run disk-check on the target afterwards)" : ""}` : ""}.
+              {" "}Administrator rights are required for physical devices.
+            </p>
+            <label>Type CLONE to confirm erasing the target
+              <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" autoFocus />
+            </label>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn-ghost" onClick={() => setShowConfirm(false)}>Cancel</button>
+              <button className="btn-primary" disabled={busy || confirmText.trim().toUpperCase() !== "CLONE"} onClick={execute}>Erase &amp; clone</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

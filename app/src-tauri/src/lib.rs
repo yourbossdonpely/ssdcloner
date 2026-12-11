@@ -472,10 +472,12 @@ fn validate_clone_plan_cmd(source: DiskInfo, target: DiskInfo) -> Vec<String> {
 }
 
 /// Real raw disk clone: validates the plan, requires the typed "CLONE"
-/// confirmation, then streams source → target device bytes. Physical-drive
-/// writes fail with access-denied unless the app runs as administrator/root
-/// (surfaced verbatim). Shared by the GUI command and the CLI binary.
-pub fn do_execute_disk_clone(source: &DiskInfo, target: &DiskInfo, confirm: &str) -> Result<u64, String> {
+/// confirmation, then streams source → target device bytes in the chosen
+/// mode ("exact" = byte-by-byte every block, "smart" = skip unchanged and
+/// all-zero blocks). Physical-drive writes fail with access-denied unless
+/// the app runs as administrator/root (surfaced verbatim).
+/// Shared by the GUI command and the CLI binary.
+pub fn do_execute_disk_clone_mode(source: &DiskInfo, target: &DiskInfo, confirm: &str, mode: &str) -> Result<clone_engine::CloneExecSummary, String> {
     clone_engine::require_confirmation(confirm)?;
     let errors = validate_clone_plan(source, target);
     if !errors.is_empty() {
@@ -483,12 +485,20 @@ pub fn do_execute_disk_clone(source: &DiskInfo, target: &DiskInfo, confirm: &str
     }
     let src = clone_engine::resolve_disk_device(&source.id);
     let dst = clone_engine::resolve_disk_device(&target.id);
-    clone_engine::clone_contents(&src, &dst)
+    match mode {
+        "smart" | "delta" => clone_engine::clone_smart_contents(&src, &dst, 0),
+        "exact" | "full" => clone_engine::clone_contents_range(&src, &dst, 0),
+        other => Err(format!("Unknown clone mode '{other}' (expected smart or exact).")),
+    }
+}
+
+pub fn do_execute_disk_clone(source: &DiskInfo, target: &DiskInfo, confirm: &str) -> Result<u64, String> {
+    Ok(do_execute_disk_clone_mode(source, target, confirm, "exact")?.bytes_copied)
 }
 
 #[tauri::command]
-fn execute_disk_clone(source: DiskInfo, target: DiskInfo, confirm: String) -> Result<u64, String> {
-    do_execute_disk_clone(&source, &target, &confirm)
+fn execute_disk_clone(source: DiskInfo, target: DiskInfo, confirm: String, mode: String) -> Result<clone_engine::CloneExecSummary, String> {
+    do_execute_disk_clone_mode(&source, &target, &confirm, &mode)
 }
 
 /// Partition-to-partition raw clone between two device paths
@@ -498,15 +508,48 @@ pub fn do_clone_partition(source_device: &str, target_device: &str, confirm: &st
     clone_engine::clone_contents(source_device, target_device)
 }
 
-#[tauri::command]
-fn clone_partition(source_device: String, target_device: String, confirm: String, delta: bool) -> Result<serde_json::Value, String> {
-    clone_engine::require_confirmation(&confirm)?;
-    if delta {
-        let s = clone_engine::clone_delta_contents(&source_device, &target_device)?;
-        Ok(serde_json::to_value(s).unwrap())
-    } else {
-        Ok(serde_json::json!(do_clone_partition(&source_device, &target_device, &confirm)?))
+/// Partition clone with mode + optional resize.
+/// `resized_bytes` 0 = full source size. `source_used`/`target_size` may be
+/// 0 when unknown: target size is then measured from the device itself and
+/// used space conservatively defaults to the full source size (no shrink).
+pub fn do_clone_partition_ex(
+    source_device: &str,
+    target_device: &str,
+    confirm: &str,
+    mode: &str,
+    resized_bytes: u64,
+    source_used: u64,
+    target_size: u64,
+) -> Result<clone_engine::CloneExecSummary, String> {
+    clone_engine::require_confirmation(confirm)?;
+    let src_size = clone_engine::source_size(source_device).unwrap_or(0);
+    let effective = if resized_bytes == 0 { src_size } else { resized_bytes };
+    let tgt_size = if target_size > 0 { target_size } else { clone_engine::source_size(target_device).unwrap_or(0) };
+    let used = if source_used > 0 { source_used } else { src_size };
+    if src_size > 0 && tgt_size > 0 {
+        let errors = clone_engine::validate_partition_clone(src_size, used, tgt_size, effective);
+        if !errors.is_empty() {
+            return Err(format!("Partition clone plan is unsafe: {}", errors.join(" ")));
+        }
     }
+    match mode {
+        "smart" | "delta" => clone_engine::clone_smart_contents(source_device, target_device, effective),
+        "exact" | "full" => clone_engine::clone_contents_range(source_device, target_device, effective),
+        other => Err(format!("Unknown clone mode '{other}' (expected smart or exact).")),
+    }
+}
+
+#[tauri::command]
+fn clone_partition(
+    source_device: String,
+    target_device: String,
+    confirm: String,
+    mode: String,
+    resized_bytes: u64,
+    source_used: u64,
+    target_size: u64,
+) -> Result<clone_engine::CloneExecSummary, String> {
+    do_clone_partition_ex(&source_device, &target_device, &confirm, &mode, resized_bytes, source_used, target_size)
 }
 
 /// Delta disk clone: only changed 1 MiB blocks are written to the target.
@@ -659,6 +702,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let _ = app.handle().path();

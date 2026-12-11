@@ -51,6 +51,8 @@ status table above for what is working today vs Phase 2.
 | Browse image entries (mount preview) | ✅ Implemented (OS-level driver mount 🔶) |
 | Clone & migrate — safety validation + dry-run plan | ✅ Implemented + tested |
 | Raw disk-to-disk and partition-to-partition clone (typed `CLONE` confirmation, admin required) | ✅ Implemented + tested (file-level + dry-run on real disks; physical boot test still advised) |
+| Resizable partition clone (shrink to fit a smaller target, ≥ used space) + Smart/Byte-by-byte modes | ✅ Implemented + tested (CLI smoke: refusal below used space, smart & exact resized clones byte-verified) |
+| Native folder/file picker dialogs (destinations, manifests, images) | ✅ Implemented (Tauri dialog plugin; desktop app) |
 | Scheduling & retention (incl. remove-old-when-low) | ✅ In-app scheduler (while app open) + retention logic, tested |
 | Templates, image protection (read-only lock), reports/export | ✅ Implemented |
 | Recovery kit builder (portable app copy + manifest + WinPE/ADK guidance & detection) | ✅ Implemented |

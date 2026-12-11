@@ -294,6 +294,33 @@ button:active:not(:disabled) { transform: scale(0.98); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--gold-bright); outline-offset: 2px;
 }
+/* ---------- clone resizer + wipe-warning modal ---------- */
+.resize-row { display: flex; gap: 12px; align-items: center; }
+.resize-row input[type="range"] { flex: 1; accent-color: var(--gold); padding: 0; border: 0; background: transparent; box-shadow: none; height: 28px; cursor: pointer; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(38, 28, 6, 0.48);
+  display: grid; place-items: center;
+  animation: fade-in 0.2s ease both;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.modal-card {
+  width: min(580px, 92vw);
+  background: #ffffff;
+  border: 2px solid var(--gold-bright); border-radius: 22px;
+  padding: 28px 30px;
+  box-shadow: 0 24px 60px rgba(90, 70, 10, 0.35);
+  animation: modal-in 0.28s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  display: flex; flex-direction: column; gap: 14px;
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal-icon { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 8px 20px rgba(200, 60, 40, 0.35); }
+.modal-card h3 { margin: 0; font-size: 21px; color: #7a2417; }
+.modal-card p { margin: 0; line-height: 1.55; }
+
 @media (prefers-reduced-motion: reduce) {
   .page-wrap, .nav-indicator { animation: none; }
   .nav-indicator { transition: none; }

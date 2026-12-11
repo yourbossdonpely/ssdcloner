@@ -134,6 +134,16 @@
   sticky action bar with live summary). All prior functionality and
   host commands preserved. Verified: frontend 33/33 + build, Rust
   21/21, release binary contains the admin manifest.
+- **Functional debug + resize pass (v0.1.3)**: partition clone can now
+  be resized down to the used space (e.g. 703 GiB/400 used → 450 GiB
+  onto 500 GiB) with identical validation in UI + Rust; Smart (skip
+  identical/zero-over-zero — zero-skip-over-stale-data bug found by
+  test and fixed) vs Byte-by-byte modes; wipe-warning popup with typed
+  CLONE before any clone executes; native folder/file dialogs added
+  (tauri-plugin-dialog) on all path inputs. CLI smoke: resize below
+  used refused with target untouched, smart/exact resized clones
+  byte-verified, no-confirm refused. Browser QA of Clone partition
+  page with resizer. Rust 25/25, frontend 33/33.
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively
