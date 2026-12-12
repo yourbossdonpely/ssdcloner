@@ -164,6 +164,9 @@
   two-column grids, Clone preview cards removed (pickers already show
   the details), default window 1440×900. Browser-QA screenshots of
   Home + Backup verified no visible scrollbar / top bar.
+- **v1.0.1 multi-OS release completed** (run 48906665434, success):
+  Windows NSIS (288.4 MB) + MSI (286.3 MB), macOS DMG (5.1 MB),
+  Linux deb (5 MB) + AppImage (79.8 MB) + rpm (5 MB).
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively
