@@ -77,3 +77,6 @@ precedence over skill defaults.
   `npm install -g ./tools/100x-engineer-skill` (or Git Bash:
   `cd tools/100x-engineer-skill && ./scripts/install.sh`), then
   `100x doctor`, `100x init`, `100x run set mode solo`.
+- **v1.0.3 multi-OS release completed** (run 48993213331, success):
+  all six assets attached (NSIS/MSI/DMG/deb/AppImage/rpm). Installers
+  verified to contain no 100x code (bundle inputs are app/ only).
