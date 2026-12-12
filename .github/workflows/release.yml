@@ -79,9 +79,16 @@ jobs:
         working-directory: app
         shell: bash
         run: |
-          cargo build --release --manifest-path src-tauri/Cargo.toml --bin ssdcloner-cli
           TRIPLE=$(rustc -vV | sed -n 's/host: //p')
           mkdir -p src-tauri/binaries
+          # tauri-build requires the sidecar path to exist before cargo can
+          # build it (chicken-and-egg): seed a placeholder, build, then replace.
+          if [[ "$TRIPLE" == *windows* ]]; then
+            touch "src-tauri/binaries/ssdcloner-cli-${TRIPLE}.exe"
+          else
+            touch "src-tauri/binaries/ssdcloner-cli-${TRIPLE}"
+          fi
+          cargo build --release --manifest-path src-tauri/Cargo.toml --bin ssdcloner-cli
           if [[ "$TRIPLE" == *windows* ]]; then
             cp src-tauri/target/release/ssdcloner-cli.exe "src-tauri/binaries/ssdcloner-cli-${TRIPLE}.exe"
           else

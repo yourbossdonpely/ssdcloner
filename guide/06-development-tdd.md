@@ -10,6 +10,9 @@ npm install
 npm test                  # Vitest unit tests (src/lib)
 npm run build             # tsc + vite production build
 cargo test --manifest-path src-tauri/Cargo.toml
+# CLI sidecar must exist before any cargo/tauri build (build script checks):
+#   mkdir -p src-tauri/binaries && touch src-tauri/binaries/ssdcloner-cli-x86_64-pc-windows-msvc.exe
+#   cargo build --bin ssdcloner-cli && cp target/debug/ssdcloner-cli.exe src-tauri/binaries/ssdcloner-cli-x86_64-pc-windows-msvc.exe
 npm run tauri dev         # desktop app
 npm run tauri build       # installers for the host OS
 python ../tools/check_env.py   # verify the whole machine first
