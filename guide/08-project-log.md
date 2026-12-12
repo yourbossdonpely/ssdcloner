@@ -210,6 +210,12 @@
   execution needs elevation), CLI bundled into installers as a Tauri
   sidecar (CI builds it first; recovery kit includes it when present).
   Solo loop pass-2 recorded in .100x/loops/pass-2/.
+- **v1.2.0 release completed** (run 49040129636, success) after two
+  bundler fixes: sidecar placeholder seeding (chicken-and-egg) and
+  dropping MSI+RPM (Tauri duplicate-entry bundler bugs with
+  externalBin). Assets: NSIS exe+sig, DMG + app.tar.gz+sig,
+  deb, AppImage+sig, latest.json (feed verified live: v1.2.0,
+  windows/linux/darwin-aarch64).
 - **README screenshots refreshed**: fresh 1440x900 captures of the
   current UI (post bracket-cleanup) replace docs/screenshots/* and
   theme-design/screenshots/*. Note: Windows reserves ports
