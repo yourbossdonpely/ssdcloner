@@ -200,3 +200,7 @@
   DESIGN-SYSTEM + tokens.css + screenshots) so any AI can copy it to
   redesign another app in this exact style. README now notarizes the
   100x-first rule; AGENTS.md mirrors it for future agents.
+- **v1.1.1 + v1.1.2 multi-OS releases completed** (runs 48996816468
+  and 48998604067, both success): all six assets each attached
+  (NSIS/MSI/DMG/deb/AppImage/rpm). Installers verified free of 100x
+  code (bundle inputs are app/ only).
