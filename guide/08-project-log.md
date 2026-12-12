@@ -204,3 +204,12 @@
   and 48998604067, both success): all six assets each attached
   (NSIS/MSI/DMG/deb/AppImage/rpm). Installers verified free of 100x
   code (bundle inputs are app/ only).
+- **v1.1.3 signed auto-updates live**: keypair generated on maintainer
+  PC (private key stays at ~/.tauri/, never in repo), pubkey embedded
+  + updater active, GitHub secret set, `createUpdaterArtifacts`
+  enabled (local signed build verified .exe.sig), CI generates
+  latest.json (tools/make_latest_json.py). Live feed verified:
+  version 1.1.3, platforms windows-x86_64/linux-x86_64/darwin-aarch64.
+  Fixes the reported "Could not fetch a valid release JSON" error.
+  Pre-1.1.3 installs must install the 1.1.3 setup once (old pubkey
+  was empty); updates are automatic from 1.1.3 onward.

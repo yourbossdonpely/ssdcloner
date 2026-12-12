@@ -20,7 +20,8 @@ from pathlib import Path
 def classify(name: str) -> str | None:
     n = name.lower()
     if n.endswith(".app.tar.gz"):
-        return "darwin-aarch64" if "aarch64" in n or "arm" in n else "darwin-x86_64"
+        # CI macOS runners are arm64; Tauri's tarball name carries no arch.
+        return "darwin-x86_64" if "x86_64" in n or "intel" in n else "darwin-aarch64"
     if n.endswith(".appimage"):
         return "linux-x86_64"
     if n.endswith("setup.exe") or n.endswith(".msi"):
