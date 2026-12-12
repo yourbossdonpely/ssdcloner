@@ -215,6 +215,7 @@ body {
 /* macOS-style segmented controls */
 .segmented { display: flex; gap: 2px; background: rgb(0 0 0 / 0.08); border-radius: 11px; padding: 2.5px; margin-top: 8px; }
 .seg-btn {
+  text-align: center;
   flex: 1; border: 0; background: transparent; color: var(--secondary);
   border-radius: 9px; padding: 5px 8px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
@@ -257,6 +258,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .row { display: flex; gap: 12px; align-items: center; margin: 14px 0; flex-wrap: wrap; }
 .row.spread { justify-content: space-between; }
 .btn-primary {
+  text-align: center;
   background: linear-gradient(180deg, #3da9ff, #0a84ff);
   color: #ffffff; border: 1px solid #0066cc; border-radius: 12px;
   padding: 10px 22px; font: inherit; font-weight: 700; cursor: pointer;
@@ -265,6 +267,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); box-shadow: 0 7px 20px rgba(10, 132, 255, 0.38); }
 .btn-ghost {
+  text-align: center;
   background: rgba(255, 255, 255, 0.72); color: #6b5207;
   border: 1px solid rgba(60, 50, 20, 0.14); border-radius: 12px;
   padding: 10px 19px; font: inherit; font-weight: 700; cursor: pointer;

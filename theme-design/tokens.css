@@ -1,0 +1,171 @@
+/* theme-design/tokens.css — SSD Cloner macOS glass design tokens + core components.
+   Copy into a project, rename the --td- prefix if desired, and build with these.
+   Companion docs: DESIGN-SYSTEM.md. Visual targets: screenshots/. */
+
+:root {
+  color-scheme: light;
+  --td-op: 0.82;                        /* panel material opacity */
+  --td-down: #0a84ff;                   /* primary / down / enabled */
+  --td-down-deep: #0066cc;
+  --td-up: #f04e8b;                     /* up / sent */
+  --td-up-deep: #c2255c;
+  --td-green: #34c759;                  /* switch on / success */
+  --td-red: #d70015;                    /* danger text */
+  --td-text: #1d1d1f;
+  --td-secondary: #55555c;              /* small-text contrast floor */
+  --td-muted: #6e6e73;
+  --td-faint: #7a7a80;                  /* axis labels only */
+  --td-panel: rgb(242 242 245 / var(--td-op));
+  --td-card: rgb(255 255 255 / 0.68);
+  --td-border: rgb(0 0 0 / 0.055);
+  --td-radius-window: 24px;
+  --td-radius-card: 18px;
+  --td-radius-pill: 999px;
+  --td-shadow-panel: 0 18px 44px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.75);
+  --td-shadow-card: 0 1px 3px rgb(0 0 0 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.8);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── window panel (the app surface) ──
+   CRITICAL: inset positioning (position:absolute; inset:4px), never
+   height:100vh + margins — margins push bottom corners outside the
+   window and they render square. The body behind shows a soft field. */
+.td-panel {
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--td-radius-window);
+  border: 1px solid rgb(0 0 0 / 0.08);
+  background:
+    linear-gradient(160deg, rgb(255 255 255 / calc(var(--td-op) * 0.55)), transparent 55%),
+    var(--td-panel);
+  box-shadow: var(--td-shadow-panel);
+  padding: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: var(--td-text);
+}
+
+/* ── card ── */
+.td-card {
+  background: var(--td-card);
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-card);
+  box-shadow: var(--td-shadow-card);
+  overflow: hidden;
+}
+
+/* ── tiles (icon + label + big value) ── */
+.td-tile {
+  display: flex; align-items: center; gap: 9px;
+  background: var(--td-card); border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-card); padding: 10px 12px;
+  box-shadow: var(--td-shadow-card);
+}
+.td-tileicon {
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 16px; font-weight: 800;
+}
+.td-tileicon.blue   { background: linear-gradient(150deg, #3da9ff, #0a6cff); }
+.td-tileicon.pink   { background: linear-gradient(150deg, #ff7eb0, #f04e8b); }
+.td-tileicon.violet { background: linear-gradient(150deg, #bf8fff, #8a5cf6); }
+.td-tileicon.grey   { background: linear-gradient(150deg, #e9e9ee, #d9d9e0); color: #55555c; }
+.td-tile label { display: block; font-size: 11px; color: var(--td-secondary); }
+.td-tile strong { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ── segmented control (macOS) ── */
+.td-segtabs {
+  display: flex; gap: 2px;
+  background: rgb(0 0 0 / 0.08); border-radius: 11px; padding: 2.5px;
+}
+.td-segtabs button {
+  flex: 1; touch-action: manipulation; appearance: none; cursor: pointer; border: 0; border-radius: 9px;
+  background: transparent; color: var(--td-secondary); text-align: center;
+  font: inherit; font-size: 12.5px; font-weight: 600; padding: 5px 0;
+}
+.td-segtabs button.active {
+  background: #fff; color: var(--td-text);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+}
+
+/* ── iOS switch ── */
+.td-switch { display: inline-flex; cursor: pointer; }
+.td-switch input { display: none; }
+.td-switch i {
+  position: relative; width: 46px; height: 27px; border-radius: 999px;
+  background: #e3e3e8; transition: background .18s;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.06);
+}
+.td-switch i::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 23px; height: 23px;
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.22);
+  transition: transform .18s;
+}
+.td-switch input:checked + i { background: var(--td-green); }
+.td-switch input:checked + i::after { transform: translateX(19px); }
+
+/* ── buttons: bold, centered, never ragged ── */
+.td-btn-primary {
+  background: linear-gradient(180deg, #3da9ff, #0a84ff);
+  color: #fff; border: 1px solid #0066cc; border-radius: 12px;
+  padding: 10px 22px; font: inherit; font-size: 13.5px; font-weight: 700;
+  text-align: center; cursor: pointer;
+  box-shadow: 0 4px 14px rgb(10 132 255 / 0.32);
+}
+.td-btn-primary:hover:not(:disabled) { filter: brightness(1.06); }
+.td-btn-primary:active:not(:disabled) { transform: scale(0.985); }
+.td-btn-ghost {
+  background: rgb(255 255 255 / 0.72); color: var(--td-text);
+  border: 1px solid rgb(0 0 0 / 0.1); border-radius: 12px;
+  padding: 10px 19px; font: inherit; font-size: 13.5px; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.td-btn-ghost:hover:not(:disabled) { background: #fff; }
+
+/* ── direction pills (totals) ── */
+.td-bigpill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 600;
+  border-radius: var(--td-radius-pill); padding: 5px 12px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.td-bigpill.up   { background: rgb(240 78 139 / 0.16); color: var(--td-up-deep); }
+.td-bigpill.down { background: rgb(10 132 255 / 0.15); color: var(--td-down-deep); }
+.td-bigpill b { font-size: 13px; }
+
+/* ── peak pills (inside chart corners, never over the totals row) ── */
+.td-peakpill {
+  position: absolute; right: 14px; z-index: 3; pointer-events: none;
+  font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 2px 8px; border-radius: var(--td-radius-pill);
+}
+.td-peakpill.up   { top: 66px;  background: rgb(240 78 139 / 0.16); color: var(--td-up-deep); }
+.td-peakpill.down { bottom: 56px; background: rgb(10 132 255 / 0.15); color: var(--td-down-deep); }
+
+/* ── picker card (the dropdown replacement) ── */
+.td-picker {
+  display: flex; align-items: center; gap: 13px; text-align: left; width: 100%;
+  background: var(--td-card); border: 1px solid var(--td-border);
+  border-radius: 15px; padding: 12px 15px; font: inherit; color: var(--td-text); cursor: pointer;
+  box-shadow: var(--td-shadow-card);
+}
+.td-picker.selected {
+  border-color: rgb(10 132 255 / 0.55);
+  box-shadow: 0 0 0 3px rgb(10 132 255 / 0.18), var(--td-shadow-card);
+}
+.td-picker-check {
+  width: 26px; height: 26px; flex: 0 0 auto; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 900; font-size: 14px;
+  background: rgb(118 118 128 / 0.14); color: #a5a5ad;
+}
+.td-picker.selected .td-picker-check {
+  background: linear-gradient(150deg, #3da9ff, #0a6cff); color: #fff;
+}
+
+/* ── hidden utility (mode switching) + no visible scrollbars ── */
+.td-panel [hidden] { display: none !important; }
+.td-panel * { scrollbar-width: none; }
+.td-panel *::-webkit-scrollbar { display: none; }

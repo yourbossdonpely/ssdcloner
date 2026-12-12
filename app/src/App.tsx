@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -49,14 +49,14 @@ function saveJson(key: string, value: unknown) {
 const GB = 1024 ** 3;
 const SAMPLE_DISKS: DiskInfo[] = [
   {
-    id: "sample0", name: "Sample System SSD (preview)", sizeBytes: 512 * GB, usedBytes: 380 * GB, isSystem: true, serial: "SAMPLE0",
+    id: "sample0", name: "Sample System SSD", sizeBytes: 512 * GB, usedBytes: 380 * GB, isSystem: true, serial: "SAMPLE0",
     partitions: [
       { name: "EFI system partition", sizeBytes: 260 * 1024 ** 2, freeBytes: 180 * 1024 ** 2, driveLetter: null, isSystem: true, devicePath: null },
       { name: "Basic data partition (C:)", sizeBytes: 480 * GB, freeBytes: 100 * GB, driveLetter: "C", isSystem: true, devicePath: "\\\\.\\C:" },
     ],
   },
   {
-    id: "sample1", name: "Sample Data Drive (preview)", sizeBytes: 2048 * GB, usedBytes: 900 * GB, isSystem: false, serial: "SAMPLE1",
+    id: "sample1", name: "Sample Data Drive", sizeBytes: 2048 * GB, usedBytes: 900 * GB, isSystem: false, serial: "SAMPLE1",
     partitions: [
       { name: "Basic data partition (D:)", sizeBytes: 2047 * GB, freeBytes: 1100 * GB, driveLetter: "D", isSystem: false, devicePath: "\\\\.\\D:" },
     ],
@@ -637,7 +637,7 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
             </div>
           </div>
           <div>
-            <div className="field-label"><img className="field-icon" src="/icons/clock.png" alt="" /> Schedule <span className="muted">(files, while app open)</span></div>
+            <div className="field-label"><img className="field-icon" src="/icons/clock.png" alt="" /> Schedule</div>
             <div className="segmented" role="group" aria-label="Schedule">
               {([["manual", "Manual"], ["daily", "Daily"], ["weekly", "Weekly"]] as [Schedule, string][]).map(([id, label]) => (
                 <button key={id} type="button" className={schedule === id ? "seg-btn active" : "seg-btn"} onClick={() => setSchedule(id)}>{label}</button>
@@ -737,7 +737,7 @@ function ImageRestorePanel({ addJob }: { addJob: (j: BackupJob) => void }) {
   return (
     <div className="panel">
       <h3>Restore from an image (.scimg)</h3>
-      <div><div className="field-label" style={{ marginBottom: 7 }}>Image path (any part, e.g. backup.scimg.part001)</div>
+      <div><div className="field-label" style={{ marginBottom: 7 }}>Image path</div>
         <div className="source-row">
           <input value={imagePath} onChange={(e) => setImagePath(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg.part001" aria-label="Image path" />
           <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setImagePath(p); }}>Browse…</button>
@@ -771,7 +771,7 @@ function ImageRestorePanel({ addJob }: { addJob: (j: BackupJob) => void }) {
       </div>
       <Switch checked={overwrite} onChange={setOverwrite} label="Overwrite existing files" />
       <div className="row"><button className="btn-primary" disabled={busy || !imagePath.trim()} onClick={restoreFiles}>Restore image files</button></div>
-      <h3>Restore a raw disk/partition entry (hardware-independent)</h3>
+      <h3>Restore a raw disk or partition entry</h3>
       <p className="muted">Writes the raw entry byte-for-byte to a target file or device (e.g. <code>\\.\PhysicalDrive1</code> on Windows, <code>/dev/sdb</code> on Linux). Any compatible hardware works — drivers/boot is the restored OS's own first-boot job. Administrator rights required for devices.</p>
       <label>Target device / file path<input value={rawTarget} onChange={(e) => setRawTarget(e.target.value)} placeholder="\\.\PhysicalDrive1" /></label>
       <label>Type CLONE to confirm overwriting the target<input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="CLONE" /></label>
@@ -833,7 +833,7 @@ function RestorePage({ jobs, setNotice, addJob }: { jobs: BackupJob[]; setNotice
             </div>
           </div>
         )}
-        <div><div className="field-label" style={{ marginBottom: 7 }}>Manifest (manifest.json) path</div>
+        <div><div className="field-label" style={{ marginBottom: 7 }}>Manifest path</div>
           <div className="source-row">
             <input value={manifest} onChange={(e) => setManifest(e.target.value)} placeholder="D:\Backups\my-backup\manifest.json" aria-label="Manifest path" />
             <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setManifest(p); }}>Browse…</button>
@@ -849,7 +849,7 @@ function RestorePage({ jobs, setNotice, addJob }: { jobs: BackupJob[]; setNotice
             <button type="button" className="btn-mini" onClick={async () => { const p = await pickFolder(); if (p) setTarget(p); }}>Browse…</button>
           </div>
         </div>
-        <Switch checked={overwrite} onChange={setOverwrite} label="Overwrite existing files at the target (off = skip existing)" />
+        <Switch checked={overwrite} onChange={setOverwrite} label="Overwrite existing files at the target" />
         <p className="muted">Restoring overwrites only files under the target folder you chose. Your originals are never touched.</p>
         <div className="row"><button className="btn-primary" disabled={busy || !manifest.trim()} onClick={restore}>Restore files</button></div>
       </div>
@@ -965,8 +965,8 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
         </div>
         <div className="field-label" style={{ marginTop: 6 }}>Clone method</div>
         <div className="segmented" role="group" aria-label="Clone method">
-          <button type="button" className={execMode === "smart" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("smart")}>Smart clone (faster)</button>
-          <button type="button" className={execMode === "exact" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("exact")}>Byte-by-byte (exact)</button>
+          <button type="button" className={execMode === "smart" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("smart")}>Smart clone</button>
+          <button type="button" className={execMode === "exact" ? "seg-btn active" : "seg-btn"} onClick={() => setExecMode("exact")}>Byte-by-byte</button>
         </div>
         <p className="muted" style={{ margin: 0 }}>
           {execMode === "smart"
@@ -1056,7 +1056,7 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
               permanently wiped and replaced by {cloneMode === "partition" ? `${srcPartObj?.name} (${srcPart})` : source?.name}. This cannot be undone.
             </p>
             <p className="muted">
-              Method: {execMode === "smart" ? "Smart clone (faster, skips unchanged/zero blocks)" : "Byte-by-byte exact copy"}
+              Method: {execMode === "smart" ? "Smart clone, skips unchanged and zero blocks" : "Byte-by-byte exact copy"}
               {cloneMode === "partition" ? ` · Target size: ${formatBytes(resizedBytes)}${isResized ? " (resized — run disk-check on the target afterwards)" : ""}` : ""}.
               {" "}Administrator rights are required for physical devices.
             </p>
@@ -1302,7 +1302,7 @@ function SettingsPage({ setNotice }: { setNotice: (s: string) => void }) {
       <div className="panel">
         <h3>Updates</h3>
         <p className="muted">Current version v{VERSION}. Updates are signed and fetched automatically from this project's GitHub Releases — no downloads to find, no reinstalling. An installed update only asks you to restart the app.</p>
-        <Switch checked={auto} onChange={(v) => toggleAuto(v)} label="Automatic updates (check on launch + every 6 hours)" />
+        <Switch checked={auto} onChange={(v) => toggleAuto(v)} label="Automatic updates" />
         <div className="row"><button className="btn-primary" disabled={busy} onClick={checkUpdates}>{busy ? "Checking…" : "Check for updates now"}</button></div>
         {msg && <div className="result-box" role="status">{msg}</div>}
       </div>

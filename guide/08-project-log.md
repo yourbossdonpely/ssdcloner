@@ -191,3 +191,12 @@
   screenshots of Home/Backup/Clone; fixed hardcoded VERSION (tool now
   syncs App.tsx) and sticky-bar scroll clearance. 33 frontend + 21
   Rust tests green.
+- **v1.1.1 + v1.1.2**: NetMonitor theme-design language adopted
+  (inset frosted panel, token palette, peak pills, exact iOS geometry);
+  stale theme copy fixed from screenshot QA; bracketed GUI labels
+  removed everywhere and buttons explicitly bold+centered; repo
+  screenshots captured into docs/screenshots/ and embedded in README;
+  standalone `theme-design/` knowledge folder created (README +
+  DESIGN-SYSTEM + tokens.css + screenshots) so any AI can copy it to
+  redesign another app in this exact style. README now notarizes the
+  100x-first rule; AGENTS.md mirrors it for future agents.

@@ -14,28 +14,58 @@ clean-room codebase. See `guide/01-vision-and-clean-room.md` for the exact
 boundaries — no proprietary source, screenshots, or artwork from those
 products are included.
 
+## ⚠️ Development rule — 100x first, always
+
+**Nothing in this project is built without going through the 100x system.**
+Every code change, fix, redesign, or release must run under the vendored
+100x Engineer skill (`tools/100x-engineer-skill/`, invoked as `/100x-solo`
+in this repo — solo mode: the coding model builds and judges itself):
+
+1. Pre-flight brief + must-not-break properties recorded first.
+2. Logic changes follow test-first development; safety properties are
+   registered in the verify ledger (`verify/ledger.tsv`) and must hold.
+3. UI changes are screenshot-QA'd against `theme-design/` before release.
+4. `100x solo check` + full test suites must pass before any release.
+
+This is notarized here as a standing project rule. Workflow detail:
+`guide/10-100x-workflow.md`. Design language for all UI work:
+[`theme-design/`](theme-design/README.md).
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="SSD Cloner Home — frosted-glass dashboard with mirrored backup activity chart and Summary rail" width="760" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/backup.png" alt="Backup page with health banner, segmented controls and GUI pickers" width="760" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/clone.png" alt="Clone and migrate page with partition picker cards and Smart/Byte-by-byte methods" width="760" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Settings with iOS-style switches and blue primary action" width="760" />
+</p>
+
 ## Menu & all features
 
-The sidebar has **7 main tabs + About + Settings + Collapse (10 items, 9 pages)**.
+The sidebar has **7 main tabs + About + Settings (9 items, 9 pages)** — permanent, no Collapse.
 **25 features** gathered from Hasleo Backup Suite + O&O DiskImage (+ our originals),
 tracked row-by-row in `guide/02-feature-matrix.md`:
 
 | Tab | Features on it |
 | --- | --- |
-| **Home** | Backup-health status card, Data/System badges, Run backup now, 4 action cards |
-| **Backup** | System / Disk / Partition / File scopes; Full, Incremental, Differential; compression, encryption, splitting fields; schedule; destination; templates |
-| **Clone & migrate** | Disk-to-disk + partition clone planning, capacity/system-disk safety checks, serial verification, dry-run report |
-| **Restore** | Restore files/system (once image engine lands), integrity check before restore |
+| **Home** | Mirrored activity chart at the top, action cards, Summary rail (last backup, scheduled, storage) |
+| **Backup** | Health banner, System / Disk / Partition / File scopes; Full, Incremental, Differential; compression, encryption, splitting; schedule; destination; templates |
+| **Clone & migrate** | Disk + partition clone with resizable target size, Smart/Byte-by-byte methods, wipe-warning popup, serial verification, dry-run |
+| **Restore** | Restore from manifests and `.scimg` images, raw-entry restore, integrity check before restore |
 | **Reports** | Job history, status, export report |
-| **Recovery** | Prepare bootable recovery media (WinPE / bootable USB / ISO), boot-test checklist |
-| **Tools** | Check image (SHA-256), templates, image protection, retention (remove old versions when storage is low), mount image (Phase 2) |
-| **Settings** | Automatic updates (on launch + every 6h), manual check, theme |
+| **Recovery** | Recovery kit builder, boot-test checklist |
+| **Tools** | Check image (SHA-256), templates, image protection, retention planner, VHD/VHDX export |
+| **Settings** | Automatic updates (on launch + every 6h), manual check, notifications, theme |
 | **About** | App name, version, GPL-3.0 licence |
 
-Plus from the two reference apps: one-click imaging, hardware-independent
-restore (Phase 2), VHD/VHDX (Phase 2), cloud destination (Phase 2),
-delta clone/restore (Phase 2), CLI task commands (Phase 2) — see the
-status table above for what is working today vs Phase 2.
+Still pending (honest list in guide/02): OS-driver image mounting, native
+cloud-provider APIs, delta clone optimisation, VSS-snapshot imaging.
 
 ## Features (status — honest, verified)
 
