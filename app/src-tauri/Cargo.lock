@@ -3684,7 +3684,7 @@ dependencies = [
 
 [[package]]
 name = "ssd-cloner"
-version = "1.0.3"
+version = "1.1.2"
 dependencies = [
  "aes-gcm",
  "flate2",

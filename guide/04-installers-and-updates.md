@@ -54,17 +54,27 @@ as a fallback.
 
 Feed: `https://github.com/yourbossdonpely/ssdcloner/releases/latest/download/latest.json`
 
-### One-time maintainer setup (required before updates actually verify)
+### One-time maintainer setup — DONE 2026-12-12 (v1.1.3)
 
-1. Run `tools/generate-updater-key.ps1` (creates a keypair outside the repo).
-2. Copy the **public** key into `tauri.conf.json` → `plugins.updater.pubkey`
-   and set `"active": true`.
-3. Store the **private** key + password in your password manager / CI
-   secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-   **If it is lost, already-installed apps can never be updated again** —
-   users must reinstall manually. Never commit it (`*.key` is git-ignored).
-4. On release: build with the signing env set, publish the bundles plus a
-   signed `latest.json` (tauri-action generates it) to a GitHub Release.
+1. Keypair generated on the maintainer PC at
+   `~/.tauri/ssdcloner-updater.key` (no password) via
+   `npx tauri signer generate -w … -p ""`. **Back this file up in a
+   password manager now** — if it is lost, already-installed apps can
+   never be updated again and users must reinstall manually. Never
+   commit it (`*.key` is git-ignored; it lives outside the repo).
+2. Public key is in `app/src-tauri/tauri.conf.json`
+   (`plugins.updater.pubkey`) and the updater is `active: true`.
+3. CI secret `TAURI_SIGNING_PRIVATE_KEY` is set on the GitHub repo
+   (passwordless key, so no password secret is needed). The release
+   workflow signs bundles and generates `latest.json` with
+   `tools/make_latest_json.py` in its release job, then uploads it
+   alongside the assets.
+4. On release: tag `vX.Y.Z`, create the GitHub Release first, push the
+   tag (workflow builds all OSes, signs, generates latest.json,
+   uploads everything). Verify afterwards:
+   `curl https://github.com/yourbossdonpely/ssdcloner/releases/latest/download/latest.json`
+   must return the new version with per-platform signatures.
 
-Until step 2 is done the updater UI reports "not configured yet" — it
-never pretends an unsigned/unreachable update succeeded.
+To rotate the key later: generate a new pair, update the pubkey +
+secret together, and ship one manual reinstall release — old installs
+pinned to the old pubkey cannot auto-update across the rotation.
