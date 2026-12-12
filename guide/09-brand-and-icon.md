@@ -26,6 +26,12 @@ Current theme:
   Workflow: 21st-ui-build + frontend-design + frontend-ui-engineering
   skills, Hasleo/O&O reference screens, system-font research; visually
   QA'd in a browser preview (Home/Backup/Clone screenshots).
+- **v1.0.1 single-screen layout** (owner: no scrollbar, no top bar,
+  continuous glass): body/window overflow hidden, page content scrolls
+  invisibly only as a safety net, topbar removed (glass connects
+  sidebar→content seamlessly; version + preview note live in the
+  sidebar footer), compact density, Backup/Restore as two-column
+  grids, default window 1440×900. Screenshot-QA'd Home + Backup.
 - **v1.0.0 major redesign** (owner-supplied Little Snitch-style
   references in `netmonitor/inspiration`): light frosted-glass cards
   (translucent white + backdrop blur over a soft pink/blue/gold field),

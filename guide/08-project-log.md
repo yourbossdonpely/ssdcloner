@@ -158,6 +158,12 @@
 - **v1.0.0 multi-OS release completed** (run 48864361084, success):
   Windows NSIS (288.4 MB) + MSI (286.3 MB), macOS DMG (5.1 MB),
   Linux deb (5 MB) + AppImage (79.8 MB) + rpm (5 MB).
+- **v1.0.1 single-screen layout**: topbar removed (continuous glass),
+  scrollbars hidden everywhere (window never scrolls; page area keeps
+  an invisible-scroll safety net), compact spacing, Backup/Restore
+  two-column grids, Clone preview cards removed (pickers already show
+  the details), default window 1440×900. Browser-QA screenshots of
+  Home + Backup verified no visible scrollbar / top bar.
 - **v0.1.1 multi-OS release completed**: first CI run built all three
   OSes but its upload step failed (`gh release upload dist/*` hit
   nested artifact directories). Fixed workflow to upload recursively

@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -209,17 +209,13 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="sidebar-version">SSD Cloner by Don PELY · v{VERSION}</div>
+          <div className="sidebar-version">SSD Cloner by Don PELY · v{VERSION}{previewMode ? " · preview data" : ""}</div>
           <button className={page === "about" ? "nav-item active" : "nav-item"} onClick={() => setPage("about")}><img className="nav-icon-img" src="/icons/about.png" alt="" /><span className="nav-foot-label">About</span></button>
           <button className={page === "settings" ? "nav-item active" : "nav-item"} onClick={() => setPage("settings")}><img className="nav-icon-img" src="/icons/settings.png" alt="" /><span className="nav-foot-label">Settings</span></button>
         </div>
       </aside>
 
       <main className="main">
-        <header className="topbar">
-          <h1>{APP_NAME}</h1>
-          {previewMode && <span className="preview-pill" title="Browser preview: showing sample disks. Run the desktop app for real disks.">preview data</span>}
-        </header>
         {notice && <div className="notice" role="status">{notice}</div>}
 
         <div key={page} className="page-wrap">
@@ -540,6 +536,8 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   return (
     <>
       <SectionTitle>Backup</SectionTitle>
+      <div className="backup-grid">
+      <div className="backup-col">
       <div className="panel">
         <div>
           <div className="field-label">What do you want to back up?</div>
@@ -614,6 +612,8 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
         </>
       )}
 
+      </div>
+      <div className="backup-col">
       <div className="panel">
         <div className="field-label"><img className="field-icon" src="/icons/folder.png" alt="" /> Where should it go?</div>
         <div className="two-col">
@@ -653,6 +653,9 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
             <input type="number" min={0} value={splitMb} onChange={(e) => setSplitMb(Math.max(0, Number(e.target.value) || 0))} placeholder="0 = no splitting" />
           </label>
         </div>
+      </div>
+
+      </div>
       </div>
 
       <div className="action-bar">
@@ -815,6 +818,8 @@ function RestorePage({ jobs, setNotice, addJob }: { jobs: BackupJob[]; setNotice
   return (
     <>
       <SectionTitle>Restore</SectionTitle>
+      <div className="restore-grid">
+      <div className="backup-col">
       <div className="panel">
         {jobs.some((j) => j.manifestPath) && (
           <div>
@@ -851,7 +856,11 @@ function RestorePage({ jobs, setNotice, addJob }: { jobs: BackupJob[]; setNotice
         <div className="row"><button className="btn-primary" disabled={busy || !manifest.trim()} onClick={restore}>Restore files</button></div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
+      </div>
+      <div className="backup-col">
       <ImageRestorePanel addJob={addJob} />
+      </div>
+      </div>
     </>
   );
 }
@@ -1024,8 +1033,6 @@ function ClonePage({ disks, setNotice }: { disks: DiskInfo[]; setNotice: (s: str
         </div>
       )}
 
-      {cloneMode === "disk" && source && <DiskCard disk={source} checked={false} />}
-      {cloneMode === "disk" && target && <DiskCard disk={target} checked={false} />}
       {errors.length > 0 ? (
         <div className="result-box error" role="alert">{errors.map((e) => <div key={e}>⚠ {e}</div>)}</div>
       ) : (cloneMode === "disk" ? (source && target) : (srcPartObj && dstPartObj)) ? (
@@ -1084,6 +1091,7 @@ function ReportsPage({ jobs, setJobs }: { jobs: BackupJob[]; setJobs: (j: Backup
         <>
           <div className="row"><button className="btn-ghost" onClick={exportJson}>Export report (JSON)</button>
           <button className="btn-ghost" onClick={() => setJobs([])}>Clear history</button></div>
+          <div className="table-wrap">
           <table className="report-table">
             <thead><tr><th>When</th><th>Name</th><th>Scope / mode</th><th>Status</th><th>Size</th><th>Destination</th><th /></tr></thead>
             <tbody>
@@ -1097,6 +1105,7 @@ function ReportsPage({ jobs, setJobs }: { jobs: BackupJob[]; setJobs: (j: Backup
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </>
