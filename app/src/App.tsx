@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.1.3";
+const VERSION = "1.2.0";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -1164,6 +1164,12 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
   const [vhdDiskId, setVhdDiskId] = useState(disks[0]?.id ?? "");
   const [vhdDest, setVhdDest] = useState("");
   const [vhdxDest, setVhdxDest] = useState("");
+  const [mountPath, setMountPath] = useState("");
+  const [cloudUrl, setCloudUrl] = useState("");
+  const [cloudUser, setCloudUser] = useState("");
+  const [cloudPass, setCloudPass] = useState("");
+  const [cloudFile, setCloudFile] = useState("");
+  const [shadowVolume, setShadowVolume] = useState("C:");
   const [result, setResult] = useState("");
   const [keepAtLeast, setKeepAtLeast] = useState(2);
   const [incomingGiB, setIncomingGiB] = useState(5);
@@ -1191,6 +1197,35 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
       setResult(`Dynamic VHDX written to ${vhdxDest.trim()}: ${formatBytes(n)} raw bytes (sparse — the file itself grows only as blocks are used).`);
       setNotice("VHDX export finished.");
     } catch (e) { setResult(`VHDX export failed: ${String(e)}`); }
+  }
+
+  async function mountVhd(mount: boolean) {
+    try {
+      if (mount) {
+        const letters = await callHost<string[]>("mount_image", { path: mountPath.trim() });
+        setResult(letters.length ? `Mounted. Drive letter(s): ${letters.join(", ")} — browse it in Explorer.` : "Mounted with no drive letter assigned (check Disk Management).");
+      } else {
+        await callHost("dismount_image", { path: mountPath.trim() });
+        setResult("Dismounted.");
+      }
+      setNotice(mount ? "Image mounted." : "Image dismounted.");
+    } catch (e) { setResult(`${mount ? "Mount" : "Dismount"} failed: ${String(e)}`); }
+  }
+
+  async function cloudUpload() {
+    try {
+      const n = await callHost<number>("upload_cloud", { url: cloudUrl.trim(), username: cloudUser, password: cloudPass, filePath: cloudFile.trim() });
+      setResult(`Uploaded ${formatBytes(n)} to ${cloudUrl.trim()}.`);
+      setNotice("Cloud upload finished.");
+    } catch (e) { setResult(`Cloud upload failed: ${String(e)}`); }
+  }
+
+  async function createShadow() {
+    try {
+      const p = await callHost<string>("create_shadow_copy", { volume: shadowVolume.trim() });
+      setResult(`Shadow copy created: ${p} — use this path as a quiesced imaging/clone source (CLI: clone-partition --source).`);
+      setNotice("Shadow copy created.");
+    } catch (e) { setResult(`Shadow copy failed: ${String(e)}`); }
   }
 
   const deletable = planRetention(jobs, { keepAtLeast, destFreeBytes: freeGiB * GB, incomingBytes: incomingGiB * GB });
@@ -1251,6 +1286,44 @@ function ToolsPage({ disks, jobs, templates, setTemplates, setNotice, goBackup }
         <label>Destination .vhdx path (dynamic — uses Windows Convert-VHD, administrator required)
           <input value={vhdxDest} onChange={(e) => setVhdxDest(e.target.value)} placeholder="D:\Images\disk0.vhdx" /></label>
         <div className="row"><button className="btn-ghost" disabled={!vhdxDest.trim() || !vhdDiskId} onClick={exportVhdx}>Export dynamic VHDX</button></div>
+      </div>
+      <div className="panel">
+        <h3>Mount an image with the OS</h3>
+        <p className="muted">Mounts a VHD, VHDX, or ISO file as a real drive (Windows Mount-DiskImage). Administrator rights required. For `.scimg` images use Browse image in Restore instead.</p>
+        <div><div className="field-label" style={{ marginBottom: 7 }}>Image file</div>
+          <div className="source-row">
+            <input value={mountPath} onChange={(e) => setMountPath(e.target.value)} placeholder="D:\Images\disk0.vhd" aria-label="Image file to mount" />
+            <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setMountPath(p); }}>Browse…</button>
+          </div>
+        </div>
+        <div className="row">
+          <button className="btn-ghost" disabled={!mountPath.trim()} onClick={() => void mountVhd(true)}>Mount</button>
+          <button className="btn-ghost" disabled={!mountPath.trim()} onClick={() => void mountVhd(false)}>Dismount</button>
+        </div>
+      </div>
+      <div className="panel">
+        <h3>Upload to cloud destination</h3>
+        <p className="muted">Uploads one image file over HTTPS to a WebDAV folder (Nextcloud or any WebDAV server) with your credentials. For very large images, a sync folder path (OneDrive, Google Drive, SMB) in Backup is faster.</p>
+        <label>WebDAV URL<input value={cloudUrl} onChange={(e) => setCloudUrl(e.target.value)} placeholder="https://nas.example.com/remote.php/dav/files/you/Backups" /></label>
+        <div className="two-col">
+          <label>Username<input value={cloudUser} onChange={(e) => setCloudUser(e.target.value)} autoComplete="username" /></label>
+          <label>Password<input type="password" value={cloudPass} onChange={(e) => setCloudPass(e.target.value)} autoComplete="current-password" /></label>
+        </div>
+        <div><div className="field-label" style={{ marginBottom: 7 }}>File to upload</div>
+          <div className="source-row">
+            <input value={cloudFile} onChange={(e) => setCloudFile(e.target.value)} placeholder="D:\Backups\backup-1700000000000.scimg" aria-label="File to upload" />
+            <button type="button" className="btn-mini" onClick={async () => { const p = await pickFile(); if (p) setCloudFile(p); }}>Browse…</button>
+          </div>
+        </div>
+        <div className="row"><button className="btn-primary" disabled={!cloudUrl.trim() || !cloudFile.trim()} onClick={() => void cloudUpload()}>Upload to cloud</button></div>
+      </div>
+      <div className="panel">
+        <h3>VSS shadow copy</h3>
+        <p className="muted">Creates a point-in-time snapshot of a Windows volume so imaging reads a consistent view while the live volume keeps changing. Administrator rights required; use the returned path with the CLI clone/image commands.</p>
+        <div className="source-row">
+          <input value={shadowVolume} onChange={(e) => setShadowVolume(e.target.value)} placeholder="C:" aria-label="Volume for shadow copy" />
+          <button type="button" className="btn-ghost" disabled={!shadowVolume.trim()} onClick={() => void createShadow()}>Create shadow copy</button>
+        </div>
       </div>
       {result && <div className="result-box" role="status">{result}</div>}
     </>

@@ -75,6 +75,20 @@ jobs:
         working-directory: app
         run: npm ci
 
+      - name: Build CLI sidecar for the installer
+        working-directory: app
+        shell: bash
+        run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --bin ssdcloner-cli
+          TRIPLE=$(rustc -vV | sed -n 's/host: //p')
+          mkdir -p src-tauri/binaries
+          if [[ "$TRIPLE" == *windows* ]]; then
+            cp src-tauri/target/release/ssdcloner-cli.exe "src-tauri/binaries/ssdcloner-cli-${TRIPLE}.exe"
+          else
+            cp src-tauri/target/release/ssdcloner-cli "src-tauri/binaries/ssdcloner-cli-${TRIPLE}"
+          fi
+          ls -lh src-tauri/binaries/
+
       - name: Build installers (${{ matrix.bundles }})
         working-directory: app
         env:

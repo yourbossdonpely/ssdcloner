@@ -8,6 +8,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 pub mod clone_engine;
+pub mod cloud;
 pub mod crypto;
 pub mod image;
 pub mod macos;
@@ -624,6 +625,30 @@ fn export_vhdx_from_path(source_path: String, dest_path: String) -> Result<u64, 
     vhd::export_dynamic_vhdx(&source_path, &dest_path)
 }
 
+/// Mount a VHD/VHDX/ISO with the OS; returns assigned drive letters.
+#[tauri::command]
+fn mount_image(path: String) -> Result<Vec<String>, String> {
+    vhd::mount_vhd(&path)
+}
+
+/// Dismount a previously mounted OS image.
+#[tauri::command]
+fn dismount_image(path: String) -> Result<(), String> {
+    vhd::dismount_vhd(&path)
+}
+
+/// Upload one file to a WebDAV cloud destination (PUT + basic auth).
+#[tauri::command]
+fn upload_cloud(url: String, username: String, password: String, file_path: String) -> Result<u64, String> {
+    cloud::upload_file_webdav(&url, &username, &password, &file_path)
+}
+
+/// Create a VSS shadow copy of a volume (Windows, elevated app).
+#[tauri::command]
+fn create_shadow_copy(volume: String) -> Result<String, String> {
+    vhd::create_shadow_copy(&volume)
+}
+
 // ---------- recovery kit ----------
 
 /// Build a portable recovery kit folder: a copy of this app binary, a
@@ -639,6 +664,18 @@ fn build_recovery_kit(dest: String) -> Result<serde_json::Value, String> {
     let exe_name = exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "ssd-cloner.exe".into());
     let exe_dest = dest_dir.join(&exe_name);
     std::fs::copy(&exe, &exe_dest).map_err(|e| format!("Cannot copy app into kit: {e}"))?;
+
+    // Include the CLI sibling next to the app when present (installed builds ship it).
+    let cli_dest: Option<PathBuf> = exe.parent().and_then(|dir| {
+        let name = if cfg!(windows) { "ssdcloner-cli.exe" } else { "ssdcloner-cli" };
+        let src = dir.join(name);
+        if src.exists() {
+            let dst = dest_dir.join(name);
+            std::fs::copy(&src, &dst).ok().map(|_| dst)
+        } else {
+            None
+        }
+    });
 
     let adk_present = {
         let pf = std::env::var("ProgramFiles(x86)").unwrap_or_default();
@@ -664,7 +701,7 @@ fn build_recovery_kit(dest: String) -> Result<serde_json::Value, String> {
     std::fs::write(&readme_path, readme).map_err(|e| format!("Cannot write kit README: {e}"))?;
 
     let mut files = Vec::new();
-    for p in [&exe_dest, &readme_path] {
+    for p in [Some(&exe_dest), cli_dest.as_ref(), Some(&readme_path)].into_iter().flatten() {
         let hash = sha256_of_file(p).unwrap_or_default();
         let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
         files.push(serde_json::json!({
@@ -730,6 +767,10 @@ pub fn run() {
             export_vhd_from_path,
             export_vhdx_from_disk,
             export_vhdx_from_path,
+            mount_image,
+            dismount_image,
+            upload_cloud,
+            create_shadow_copy,
             build_recovery_kit
         ])
         .run(tauri::generate_context!())

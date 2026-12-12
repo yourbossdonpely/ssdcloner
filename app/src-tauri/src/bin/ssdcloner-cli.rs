@@ -30,6 +30,10 @@ Commands:
   vhd export-path SOURCE DEST.vhd
   vhd export-vhdx-disk DISK_ID DEST.vhdx
   vhd export-vhdx-path SOURCE DEST.vhdx
+  mount IMAGE_PATH            (Windows: Mount-DiskImage, admin required)
+  unmount IMAGE_PATH
+  cloud upload --url URL --user USER --pass PASS --file PATH   (WebDAV PUT)
+  shadow VOLUME                (Windows VSS snapshot, admin required)
   version";
 
 fn value(args: &[String], flag: &str) -> Option<String> {
@@ -246,6 +250,36 @@ fn run() -> Result<i32, String> {
             }
             let n = vhd::export_dynamic_vhdx(&rest[0], &rest[1])?;
             println!("dynamic VHDX written: {} ({} raw bytes)", rest[1], gib(n));
+            Ok(0)
+        }
+        "mount" => {
+            let path = positional_after(&args, "mount").into_iter().next().ok_or("mount requires IMAGE_PATH")?;
+            let letters = vhd::mount_vhd(&path)?;
+            println!("mounted {} -> drive(s): {}", path, if letters.is_empty() { "(no letter assigned)".to_string() } else { letters.join(", ") });
+            Ok(0)
+        }
+        "unmount" => {
+            let path = positional_after(&args, "unmount").into_iter().next().ok_or("unmount requires IMAGE_PATH")?;
+            vhd::dismount_vhd(&path)?;
+            println!("dismounted {path}");
+            Ok(0)
+        }
+        "cloud" if args.get(1).map(|s| s.as_str()) == Some("upload") => {
+            let url = value(&args, "--url").ok_or("cloud upload requires --url")?;
+            let file = value(&args, "--file").ok_or("cloud upload requires --file PATH")?;
+            let n = ssd_cloner_lib::cloud::upload_file_webdav(
+                &url,
+                &value(&args, "--user").unwrap_or_default(),
+                &value(&args, "--pass").unwrap_or_default(),
+                &file,
+            )?;
+            println!("uploaded {} to {}", gib(n), url);
+            Ok(0)
+        }
+        "shadow" => {
+            let volume = positional_after(&args, "shadow").into_iter().next().ok_or("shadow requires VOLUME (e.g. C:)")?;
+            let path = vhd::create_shadow_copy(&volume)?;
+            println!("shadow copy created: {path}");
             Ok(0)
         }
         _ => {

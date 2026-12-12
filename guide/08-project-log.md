@@ -204,6 +204,12 @@
   and 48998604067, both success): all six assets each attached
   (NSIS/MSI/DMG/deb/AppImage/rpm). Installers verified free of 100x
   code (bundle inputs are app/ only).
+- **Engines batch (v1.2.0)**: OS image mounting (Windows
+  Mount-DiskImage, elevation-aware), WebDAV cloud upload (byte-verified
+  vs local stub), VSS shadow-copy creation (parser unit-tested;
+  execution needs elevation), CLI bundled into installers as a Tauri
+  sidecar (CI builds it first; recovery kit includes it when present).
+  Solo loop pass-2 recorded in .100x/loops/pass-2/.
 - **README screenshots refreshed**: fresh 1440x900 captures of the
   current UI (post bracket-cleanup) replace docs/screenshots/* and
   theme-design/screenshots/*. Note: Windows reserves ports

@@ -28,5 +28,8 @@ __pycache__/
 backups/
 *.log
 
+# Tauri sidecar binaries (built per-machine by CI / cargo, triple-suffixed)
+app/src-tauri/binaries/
+
 # owner-supplied reference screenshot (proprietary product image — never commit)
 photo1.png

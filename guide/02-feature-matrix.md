@@ -27,12 +27,13 @@ engine pending. Nothing marked ✅ is a stub.
 | Compression / encryption / splitting | ✅ zlib levels, AES-256-GCM+PBKDF2, `.partNNN` splitting |
 | Schedule + retention; drop old versions when storage low | ✅ In-app scheduler (while open) + retention planner |
 | Check image integrity | ✅ SHA-256 verify (manifest + .scimg) |
-| Mount image | ✅ Browse/extract preview; OS-driver mount 🔶 |
+| Mount image | ✅ Browse/extract preview for `.scimg`; OS-level mount for VHD/VHDX/ISO via Windows Mount-DiskImage (elevated app) |
 | WinPE emergency media | ✅ Recovery kit + ADK detection/guidance; bootable WinPE build needs external ADK |
+| Cloud destination | ✅ WebDAV HTTPS upload (Nextcloud/generic) + sync-folder/network paths; native provider SDKs 🔶 |
 | System/disk/partition clone, delta clone/restore | ✅ Disk + partition raw clone incl. delta (changed-block) mode |
 | Image protection (block tampering) | ✅ read-only lock on backup files |
 | Reusable templates | ✅ save/load named configs (+ schedule) |
-| CLI task inspection (`/a tasks`, `/a run`) | ✅ `ssdcloner-cli` (list-disks/backup/image/clone/verify) |
+| CLI task inspection (`/a tasks`, `/a run`) | ✅ `ssdcloner-cli` (list-disks/backup/image/clone/verify/mount/cloud/shadow), now bundled in installers as a sidecar |
 
 ## SSD Cloner originals
 

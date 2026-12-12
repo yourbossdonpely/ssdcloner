@@ -190,6 +190,112 @@ if ($cmd.Parameters.ContainsKey('SourcePath')) {
     }
 }
 
+/// Mount a VHD/VHDX/ISO image with the OS (Windows: Mount-DiskImage).
+/// Returns the assigned drive letters (e.g. ["E"]) so the user can browse
+/// the mounted volume in Explorer. Requires administrator rights on Windows.
+pub fn mount_vhd(path: &str) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        let script = r#"
+$img = Mount-DiskImage -ImagePath $env:SSDCLONER_MOUNT_IMG -PassThru -ErrorAction Stop
+$letters = @()
+foreach ($part in ($img | Get-Disk | Get-Partition)) {
+  if ($part.DriveLetter) { $letters += [string]$part.DriveLetter }
+}
+ConvertTo-Json -InputObject @($letters)
+"#;
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("SSDCLONER_MOUNT_IMG", path)
+            .output()
+            .map_err(|e| format!("Failed to run PowerShell Mount-DiskImage: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Mount failed (administrator rights are required): {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let letters: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
+        return Ok(letters);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("OS-level image mounting is implemented for Windows (Mount-DiskImage); on Linux/macOS mount the exported VHD with your OS tools (losetup / hdiutil).".to_string())
+    }
+}
+
+/// Parse the shadow-copy volume path out of `vssadmin create shadow` output.
+pub fn parse_shadow_volume(output: &str) -> Option<String> {
+    for line in output.lines() {
+        if let Some((_, value)) = line.split_once(':') {
+            let value = value.trim();
+            if value.starts_with(r"\\?\Volume") {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Create a VSS shadow copy of a volume (Windows `vssadmin`, administrator
+/// required) and return its device path, e.g.
+/// `\\?\Volume{...}\` — usable as a quiesced source for imaging/cloning
+/// while the live volume keeps changing.
+pub fn create_shadow_copy(volume: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("vssadmin")
+            .args(["create", "shadow", &format!("/for={}", volume.trim_end_matches('\\'))])
+            .output()
+            .map_err(|e| format!("Failed to run vssadmin: {e}"))?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if !output.status.success() {
+            return Err(format!(
+                "Shadow copy creation failed (administrator rights are required): {}",
+                text.trim()
+            ));
+        }
+        return parse_shadow_volume(&text)
+            .ok_or_else(|| format!("vssadmin succeeded but no shadow volume was found in its output: {text}"));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = volume;
+        Err("VSS shadow copies are a Windows facility; use filesystem snapshots (LVM/ZFS/btrfs) on Linux or APFS snapshots on macOS.".to_string())
+    }
+}
+
+/// Dismount a previously mounted image (Windows: Dismount-DiskImage).
+pub fn dismount_vhd(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let script = "Dismount-DiskImage -ImagePath $env:SSDCLONER_MOUNT_IMG -ErrorAction Stop | Out-Null; Write-Output 'ok'";
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("SSDCLONER_MOUNT_IMG", path)
+            .output()
+            .map_err(|e| format!("Failed to run PowerShell Dismount-DiskImage: {e}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Dismount failed (administrator rights are required): {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("OS-level image dismounting is implemented for Windows (Dismount-DiskImage).".to_string())
+    }
+}
+
 /// Read and verify the footer of an existing .vhd file. Returns declared size.
 pub fn verify_vhd_file(path: &Path) -> Result<u64, String> {
     let mut f = std::fs::File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
@@ -202,6 +308,19 @@ pub fn verify_vhd_file(path: &Path) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_shadow_volume_from_vssadmin_output() {
+        let sample = "vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool\n\
+                      Successfully created shadow copy for 'C:\\'\n\
+                      Shadow Copy ID: {11111111-2222-3333-4444-555555555555}\n\
+                      Shadow Copy Volume Name: \\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\\n";
+        assert_eq!(
+            parse_shadow_volume(sample).as_deref(),
+            Some(r"\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\")
+        );
+        assert!(parse_shadow_volume("no shadow here").is_none());
+    }
 
     #[test]
     fn footer_roundtrip_checksum_and_size() {
