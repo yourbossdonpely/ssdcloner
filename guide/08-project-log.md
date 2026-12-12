@@ -204,6 +204,11 @@
   and 48998604067, both success): all six assets each attached
   (NSIS/MSI/DMG/deb/AppImage/rpm). Installers verified free of 100x
   code (bundle inputs are app/ only).
+- **README screenshots refreshed**: fresh 1440x900 captures of the
+  current UI (post bracket-cleanup) replace docs/screenshots/* and
+  theme-design/screenshots/*. Note: Windows reserves ports
+  1384-1583 (Hyper-V), so local preview/screenshot servers must avoid
+  1420 in that range at times — use 5173.
 - **v1.1.3 signed auto-updates live**: keypair generated on maintainer
   PC (private key stays at ~/.tauri/, never in repo), pubkey embedded
   + updater active, GitHub secret set, `createUpdaterArtifacts`
