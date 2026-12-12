@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -1313,7 +1313,7 @@ function SettingsPage({ setNotice }: { setNotice: (s: string) => void }) {
       </div>
       <div className="panel">
         <h3>Theme</h3>
-        <p className="muted">Gold on black (fixed brand theme). Accent <span className="gold-swatch">#D4AF37</span> on near-black.</p>
+        <p className="muted">Frosted glass (NetMonitor theme-design system): translucent white cards on a soft pastel field, blue primary actions, pink-up / blue-down chart accents. System fonts on every OS.</p>
       </div>
       <div className="panel">
         <h3>About this machine</h3>
