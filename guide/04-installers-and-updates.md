@@ -34,12 +34,17 @@ version tag — that is the only sane way to build all three OSes
 for macOS/Linux targets).
 
 Implemented as `.github/workflows/release.yml`: on a `v*` tag push (or
-manual `workflow_dispatch` with a tag name) it builds NSIS+MSI
-(Windows), DMG+app (macOS), and DEB+AppImage+RPM (Linux), then uploads
+manual `workflow_dispatch` with a tag name) it builds NSIS
+(Windows), DMG+app (macOS), and DEB+AppImage (Linux), then uploads
 all assets to the matching GitHub Release with `--clobber`. If the
 updater signing secrets (`TAURI_SIGNING_PRIVATE_KEY*`) are set, bundles
 are signed automatically; until then installers are unsigned (macOS:
 right-click → Open on first launch).
+
+Note: MSI and RPM bundles are deliberately not built — Tauri's WiX/RPM
+bundlers reject the CLI sidecar (`externalBin`) with duplicate-entry
+errors (ICE30 / duplicate /usr/bin entry, hit in v1.2.0 CI). NSIS,
+DEB, and AppImage carry the sidecar correctly and cover all three OSes.
 
 ## In-app updates — automatic for the user
 
