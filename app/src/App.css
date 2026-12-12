@@ -167,7 +167,8 @@ body {
 .pill.gold { background: rgba(246, 227, 161, 0.75); color: #6b5207; }
 
 /* mirrored activity chart */
-.chart-card { border-radius: 20px; padding: 16px 20px 10px; }
+.chart-card { border-radius: 24px; padding: 16px 20px 10px; }
+.health-banner { margin-bottom: 14px; }
 .chart-pills { display: flex; gap: 10px; margin-bottom: 6px; }
 .chart-pill { flex: 1; display: flex; align-items: center; justify-content: space-between; border-radius: 13px; padding: 9px 15px; font-weight: 700; font-size: 14px; }
 .chart-pill.up { background: linear-gradient(90deg, rgba(249, 197, 221, 0.9), rgba(248, 168, 208, 0.9)); color: #9d2468; }
@@ -212,8 +213,9 @@ body {
 .seg-btn:hover { color: #17171c; }
 .seg-btn.active { background: rgba(255, 255, 255, 0.95); color: #17171c; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14); }
 
-.options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.options-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
 .options-grid .field-label { font-size: 13.5px; }
+.backup-col .two-col { grid-template-columns: 1fr; }
 
 input, select, textarea {
   background: rgba(255, 255, 255, 0.85); color: var(--text);

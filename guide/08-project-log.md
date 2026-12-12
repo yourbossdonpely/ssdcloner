@@ -164,6 +164,12 @@
   two-column grids, Clone preview cards removed (pickers already show
   the details), default window 1440×900. Browser-QA screenshots of
   Home + Backup verified no visible scrollbar / top bar.
+- **100x skill vendored + Home/Backup restructure (v1.0.2)**: upstream
+  MIT skill copied to `.opencode/skills/100x/` (commit 0b4879f) and
+  invoked this run; workflow adapted solo-style in guide/10 (CLI is
+  owner-installed per upstream trust rules). Home: health/status card
+  removed, mirrored chart now first at the top. Backup: health banner
+  moved to the top of Backup. Screenshot-QA'd both pages.
 - **v1.0.1 multi-OS release completed** (run 48906665434, success):
   Windows NSIS (288.4 MB) + MSI (286.3 MB), macOS DMG (5.1 MB),
   Linux deb (5 MB) + AppImage (79.8 MB) + rpm (5 MB).

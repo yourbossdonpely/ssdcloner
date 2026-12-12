@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.0.1";
+const VERSION = "1.0.2";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -182,7 +182,6 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [templates]);
 
-  const health = useMemo(() => backupHealth(jobs, Date.now()), [jobs]);
 
   const nav: { id: Page; label: string; icon: string }[] = [
     { id: "home", label: "Home", icon: "home" },
@@ -219,7 +218,7 @@ export default function App() {
         {notice && <div className="notice" role="status">{notice}</div>}
 
         <div key={page} className="page-wrap">
-        {page === "home" && <Home health={health} jobs={jobs} disks={disks} templates={templates} go={setPage} onRunNow={() => setPage("backup")} />}
+        {page === "home" && <Home jobs={jobs} disks={disks} templates={templates} go={setPage} />}
         {page === "backup" && <BackupPage disks={disks} jobs={jobs} templates={templates} setTemplates={setTemplates} addJob={(j) => setJobs((p) => [j, ...p])} setNotice={setNotice} />}
         {page === "restore" && <RestorePage jobs={jobs} setNotice={setNotice} addJob={(j) => setJobs((p) => [j, ...p])} />}
         {page === "clone" && <ClonePage disks={disks} setNotice={setNotice} />}
@@ -251,11 +250,10 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function Home({ health, jobs, disks, templates, go, onRunNow }: {
-  health: ReturnType<typeof backupHealth>; jobs: BackupJob[]; disks: DiskInfo[]; templates: BackupTemplate[];
-  go: (p: Page) => void; onRunNow: () => void;
+function Home({ jobs, disks, templates, go }: {
+  jobs: BackupJob[]; disks: DiskInfo[]; templates: BackupTemplate[];
+  go: (p: Page) => void;
 }) {
-  const excellent = health.level === "excellent";
   const last = jobs[0];
   const activity = aggregateActivity(jobs, Date.now(), 14);
   const maxDay = Math.max(1, ...activity.days.flatMap((d) => [d.upBytes, d.downBytes]));
@@ -266,23 +264,6 @@ function Home({ health, jobs, disks, templates, go, onRunNow }: {
   return (
     <div className="home-layout">
       <div className="home-main">
-        <section className="status-card">
-          <div className={`health-badge ${excellent ? "good" : "warn"}`}>{excellent ? "✓" : "!"}</div>
-          <div className="status-text">
-            <h3>{excellent ? "Your backups are in excellent shape" : "Your backups need attention"}</h3>
-            <p>{health.reason}{last ? ` Last backup: ${new Date(last.startedAt).toLocaleString()} · ${last.name}` : ""}</p>
-            <div className="badge-row">
-              <span>Data</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
-              <span>System</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
-            </div>
-            <div className="row" style={{ margin: 0 }}>
-              <button className="btn-primary" onClick={onRunNow}>Run backup now</button>
-              <button className="btn-ghost" onClick={() => go("reports")}>View reports</button>
-            </div>
-            {last && <p className="muted">Most recent job writes to {last.destPath} ({formatBytes(last.bytes)}).</p>}
-          </div>
-        </section>
-
         <section className="chart-card" aria-label="Backup and restore activity, last 14 days">
           <div className="chart-pills">
             <div className="chart-pill up"><span>↑ Backed up</span><span className="total">{formatBytes(activity.upTotal)}</span></div>
@@ -447,6 +428,8 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   }, []);
 
   const sources = sourceRows.map((s) => s.trim()).filter(Boolean);
+  const health = backupHealth(jobs, Date.now());
+  const excellent = health.level === "excellent";
   const prevManifest = useMemo(() => {
     const last = jobs.find((j) => j.manifestPath);
     return last?.manifestPath;
@@ -536,6 +519,17 @@ function BackupPage({ disks, jobs, templates, setTemplates, addJob, setNotice }:
   return (
     <>
       <SectionTitle>Backup</SectionTitle>
+      <section className="status-card health-banner" aria-label="Backup health">
+        <div className={`health-badge ${excellent ? "good" : "warn"}`}>{excellent ? "✓" : "!"}</div>
+        <div className="status-text">
+          <h3>{excellent ? "Your backups are in excellent shape" : "Your backups need attention"}</h3>
+          <p style={{ margin: "2px 0 0" }}>{health.reason}</p>
+          <div className="badge-row" style={{ margin: "8px 0 0" }}>
+            <span>Data</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
+            <span>System</span><span className={`pill ${excellent ? "good" : "warn"}`}>{excellent ? "Excellent" : "Check needed"}</span>
+          </div>
+        </div>
+      </section>
       <div className="backup-grid">
       <div className="backup-col">
       <div className="panel">
