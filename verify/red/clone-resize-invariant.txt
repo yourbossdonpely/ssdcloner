@@ -1,0 +1,68 @@
+Hand-seeded failing run for clone-resize-invariant (100x verify fallback, Windows mutate path unavailable).
+Seeded defect: resized<used guard disabled in validatePartitionClonePlan.
+Command: npm --prefix app test -- src/lib/clonePlan.test.ts
+Exit code: 1 (expected non-zero)
+FAIL seeded-defect-caught-by-check see-failing-output-below
+---
+
+> ssd-cloner@1.0.2 test
+> vitest run src/lib/clonePlan.test.ts
+
+
+ RUN  v3.2.7 C:/dev/appbuilddev/ssdcloner/app
+
+ ❯ src/lib/clonePlan.test.ts (12 tests | 2 failed) 7ms
+   ✓ validatePartitionClonePlan (resize) > accepts resizing a 703 GiB partition (400 GiB used) into 450 GiB on a 500 GiB target 1ms
+   ✓ validatePartitionClonePlan (resize) > rejects a resize larger than the target 0ms
+   × validatePartitionClonePlan (resize) > rejects a resize smaller than the used space 4ms
+     → expected '' to match /used/i
+   ✓ validatePartitionClonePlan (resize) > rejects cloning a partition onto itself and missing selections 0ms
+   ✓ validatePartitionClonePlan (resize) > allows full-size clone into a larger target 0ms
+   × validatePartitionClonePlan (resize) > forbids shrinking when free space is reported as 0 (used unknown = full) 0ms
+     → expected 0 to be greater than 0
+   ✓ validateClonePlan > accepts a safe plan: larger non-system target 0ms
+   ✓ validateClonePlan > rejects missing source or target 0ms
+   ✓ validateClonePlan > rejects cloning a disk onto itself 0ms
+   ✓ validateClonePlan > rejects a target smaller than the source 0ms
+   ✓ validateClonePlan > rejects a target that is the running system disk 0ms
+   ✓ validateClonePlan > rejects zero-size disks as unusable 0ms
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 10 passed (12)
+   Start at  16:27:53
+   Duration  924ms (transform 45ms, setup 0ms, collect 67ms, tests 7ms, environment 0ms, prepare 286ms)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/clonePlan.test.ts > validatePartitionClonePlan (resize) > rejects a resize smaller than the used space
+AssertionError: expected '' to match /used/i
+
+- Expected: 
+/used/i
+
++ Received: 
+""
+
+ ❯ src/lib/clonePlan.test.ts:21:78
+     19| 
+     20|   it("rejects a resize smaller than the used space", () => {
+     21|     expect(validatePartitionClonePlan(srcPart, tgtPart, 300 * GB).join…
+       |                                                                              ^
+     22|   });
+     23| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/lib/clonePlan.test.ts > validatePartitionClonePlan (resize) > forbids shrinking when free space is reported as 0 (used unknown = full)
+AssertionError: expected 0 to be greater than 0
+ ❯ src/lib/clonePlan.test.ts:37:71
+     35|   it("forbids shrinking when free space is reported as 0 (used unknown…
+     36|     const full = { ...srcPart, freeBytes: 0 };
+     37|     expect(validatePartitionClonePlan(full, tgtPart, 90 * GB).length).…
+       |                                                                       ^
+     38|   });
+     39| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

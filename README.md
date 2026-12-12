@@ -114,6 +114,7 @@ LICENSE     ← GPL-3.0
 app/        ← the Tauri 2 app (React UI + Rust host)
 guide/      ← design, architecture, feature matrix, safety, release docs
 tools/      ← dev/maintainer scripts (env check, updater key, version bump, icon)
+             └─ 100x-engineer-skill/ — vendored 100x Engineer harness (MIT, entire repo)
 ```
 
 ## Safety first

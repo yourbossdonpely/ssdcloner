@@ -1,0 +1,14 @@
+ts	id	event	commit	hash	note	result
+2026-12-12T15:23:52Z	clone-resize-invariant	add	a9a1c1d	189157cbefd48890	A resized partition clone is refused when resized size is below used space, above target size, or zero, in both UI and Rust validators.	unchecked
+2026-12-12T15:23:52Z	clone-smart-zero-safety	add	a9a1c1d	b151730a9c4c890e	Smart clone never leaves stale non-zero bytes where the source block is zero: zero blocks are skipped only over already-zero target blocks, otherwise written.	unchecked
+2026-12-12T15:23:52Z	image-roundtrip-integrity	add	a9a1c1d	4ccc7b4b2007f406	Encrypted, compressed, split images verify and restore byte-identically; wrong passwords and tampering are detected.	unchecked
+2026-12-12T15:23:53Z	clone-resize-invariant	run	a9a1c1d	189157cbefd48890	exit 0, 5.9 s	holds
+2026-12-12T15:23:59Z	clone-smart-zero-safety	run	a9a1c1d	b151730a9c4c890e	exit 0, 52.4 s	holds
+2026-12-12T15:24:51Z	image-roundtrip-integrity	run	a9a1c1d	4ccc7b4b2007f406	exit 0, 11.6 s	holds
+2026-12-12T15:26:40Z	clone-resize-invariant	run	a9a1c1d	98c71b672f37bac6	exit 0, 3.2 s	holds
+2026-12-12T15:26:43Z	clone-smart-zero-safety	run	a9a1c1d	b151730a9c4c890e	exit 0, 4.2 s	holds
+2026-12-12T15:26:47Z	image-roundtrip-integrity	run	a9a1c1d	4ccc7b4b2007f406	exit 0, 9.6 s	holds
+2026-12-12T15:28:39Z	clone-resize-invariant	sync	a9a1c1d	98c71b672f37bac6	Read the post-seed diff: only the seeded defect and its byte-exact restore; no logic change. Re-ran check green.	holds
+2026-12-12T15:30:22Z	clone-resize-invariant	run	a9a1c1d	98c71b672f37bac6	exit 0, 3.2 s	holds
+2026-12-12T15:30:25Z	clone-smart-zero-safety	run	a9a1c1d	b151730a9c4c890e	exit 0, 31.8 s	holds
+2026-12-12T15:30:57Z	image-roundtrip-integrity	run	a9a1c1d	4ccc7b4b2007f406	exit 0, 8.6 s	holds

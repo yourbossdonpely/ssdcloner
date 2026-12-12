@@ -1,0 +1,50 @@
+Hand-seeded failing run for image-roundtrip-integrity (100x verify fallback, Windows mutate path unavailable).
+Seeded defect: image verify hash comparison inverted.
+Command: cargo test --manifest-path app/src-tauri/Cargo.toml image
+Exit code: 101 (expected non-zero)
+FAIL seeded-defect-caught-by-check see-failing-output-below
+---
+
+running 5 tests
+test image::tests::incremental_chain_roundtrip_with_deletion ... FAILED
+test image::tests::image_roundtrip_plain ... FAILED
+test image::tests::tampered_image_fails_verification ... ok
+test image::tests::header_metadata_is_listable ... ok
+test image::tests::image_roundtrip_encrypted_compressed_split ... FAILED
+
+failures:
+
+---- image::tests::incremental_chain_roundtrip_with_deletion stdout ----
+
+thread 'image::tests::incremental_chain_roundtrip_with_deletion' (28632) panicked at src\image.rs:831:9:
+assertion `left == right` failed
+  left: 0
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- image::tests::image_roundtrip_plain stdout ----
+
+thread 'image::tests::image_roundtrip_plain' (7384) panicked at src\image.rs:736:9:
+assertion `left == right` failed
+  left: 0
+ right: 2
+
+---- image::tests::image_roundtrip_encrypted_compressed_split stdout ----
+
+thread 'image::tests::image_roundtrip_encrypted_compressed_split' (29940) panicked at src\image.rs:765:9:
+assertion `left == right` failed
+  left: 0
+ right: 2
+
+
+failures:
+    image::tests::image_roundtrip_encrypted_compressed_split
+    image::tests::image_roundtrip_plain
+    image::tests::incremental_chain_roundtrip_with_deletion
+
+test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 20 filtered out; finished in 5.70s
+
+   Compiling ssd-cloner v1.0.2 (C:\dev\appbuilddev\ssdcloner\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.65s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\ssd_cloner_lib-08bcb945c37c3ca9.exe)
+error: test failed, to rerun pass `--lib`

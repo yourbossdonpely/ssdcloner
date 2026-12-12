@@ -1,0 +1,37 @@
+Hand-seeded failing run for clone-smart-zero-safety (100x verify fallback, Windows mutate path unavailable).
+Seeded defect: smart clone skips zero blocks over non-zero target bytes.
+Command: cargo test --manifest-path app/src-tauri/Cargo.toml clone_engine
+Exit code: 101 (expected non-zero)
+FAIL seeded-defect-caught-by-check see-failing-output-below
+---
+
+running 8 tests
+test clone_engine::tests::clone_refuses_same_path_and_bad_confirmation ... ok
+test clone_engine::tests::resolves_windows_and_linux_device_paths ... ok
+test clone_engine::tests::partition_resize_validation_rules ... ok
+test clone_engine::tests::smart_clone_zeroes_blocks_over_nonzero_target ... FAILED
+test clone_engine::tests::smart_clone_resized_skips_zero_and_identical_blocks ... ok
+test clone_engine::tests::clone_contents_copies_files_verbatim ... ok
+test clone_engine::tests::exact_range_clone_writes_every_byte_up_to_limit ... ok
+test clone_engine::tests::delta_clone_only_writes_changed_blocks ... ok
+
+failures:
+
+---- clone_engine::tests::smart_clone_zeroes_blocks_over_nonzero_target stdout ----
+
+thread 'clone_engine::tests::smart_clone_zeroes_blocks_over_nonzero_target' (4764) panicked at src\clone_engine.rs:371:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    clone_engine::tests::smart_clone_zeroes_blocks_over_nonzero_target
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.05s
+
+   Compiling ssd-cloner v1.0.2 (C:\dev\appbuilddev\ssdcloner\app\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.03s
+     Running unittests src\lib.rs (app\src-tauri\target\debug\deps\ssd_cloner_lib-08bcb945c37c3ca9.exe)
+error: test failed, to rerun pass `--lib`

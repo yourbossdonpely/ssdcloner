@@ -2,12 +2,13 @@
 
 Skill vendored (MIT, © Dead Internet Studios) at `.opencode/skills/100x/`
 from https://github.com/DeadInternetStudios/100x-engineer-skill
-(`LICENSE.upstream` included). The upstream `100x` CLI is **not** installed
-by agents (upstream trust rule); the owner can install it via the pinned
-release in upstream `docs/install.md` whenever they want the full harness.
-Until then we follow the skill's stages manually, solo-style: written
-judge challenges, screenshot proof, and these gates. Owner/project rules
-(repo flow, TDD, .md logging) take precedence over skill defaults.
+(`LICENSE.upstream` included). The full upstream repo is also vendored
+at `tools/100x-engineer-skill/` and the `100x` CLI is installed from it
+on this machine (owner-requested setup, see below). We run it in
+**solo mode**: this chat's model builds and judges its own work in
+writing (challenges in `.100x/solo/`), with screenshot proof and these
+gates. Owner/project rules (repo flow, TDD, .md logging) take
+precedence over skill defaults.
 
 ## Pre-flight (this run: Home/Backup restructure, v1.0.2)
 
@@ -41,3 +42,38 @@ judge challenges, screenshot proof, and these gates. Owner/project rules
   frosted system; picker GUIs only, no <select>.
 - Must-not-break: full test suites + CLI smoke where engines changed.
 - Finish: bump, tag, multi-OS CI green, assets verified on the release.
+
+## Full setup on this machine (2026-12-12, owner request)
+
+- **Entire upstream repo vendored** at `tools/100x-engineer-skill/`
+  (815 files, ~13 MB, MIT; `.git/` excluded — a plain vendored copy,
+  not a git submodule, pinned to the upstream clone taken that day).
+  It is part of this project and committed. The earlier
+  `.opencode/skills/100x/` copy remains the OpenCode-discoverable skill.
+- **CLI installed from the vendored copy**: `scripts/install.sh --force`
+  (Git Bash) repointed all links/junctions from the old npm-global copy
+  to `tools/100x-engineer-skill/`; `100x install --also all` also linked
+  Claude Code/Amp/Replit/Antigravity skill folders. Windows junctions +
+  `.cmd` launchers are used (no Developer Mode/admin needed).
+- **Doctor: 0 fail, 1 warn, 25 ok.** Node v22.23.4, 100x 0.1.8,
+  Playwright + Chromium already present via `~/.100x`. The single
+  warning is "no judge chosen" — resolved by owner decision to run
+  **solo mode** (the model in this chat builds and self-judges; see
+  `.opencode/skills/100x-solo/`). Solo mode is set in the run
+  (`100x run set mode solo`, lineup recorded); a fresh clone of this
+  repo re-enables it with that one command.
+- **Project initialized**: `100x init` created `.100x/` (git-ignored);
+  `project.md` filled and `100x prompt check` passes; `100x validate`
+  passes on the vendored skills; run facts set (title/moment/
+  mustNotBreak/runCmd/url).
+- **Verified-property ledger** (`verify/ledger.tsv`, in git): 3 sampled
+  properties — clone-resize-invariant, clone-smart-zero-safety,
+  image-roundtrip-integrity — all **hold**; each was proven able to fail
+  via hand-seeded defects (Windows mutate path unavailable; red runs in
+  `verify/red/`, transparently noted by the tool itself).
+- **Solo challenges**: plan/build/properties challenges written and
+  passing (`100x solo check`: 3 of 3 owed challenges pass).
+- Fresh-machine setup from this repo alone:
+  `npm install -g ./tools/100x-engineer-skill` (or Git Bash:
+  `cd tools/100x-engineer-skill && ./scripts/install.sh`), then
+  `100x doctor`, `100x init`, `100x run set mode solo`.
