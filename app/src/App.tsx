@@ -9,7 +9,7 @@ import { isUpdateAvailable } from "./lib/updater";
 type Page = "home" | "backup" | "restore" | "clone" | "reports" | "recovery" | "tools" | "settings" | "about";
 
 const APP_NAME = "SSD Cloner by Don PELY";
-const VERSION = "1.0.3";
+const VERSION = "1.1.0";
 
 interface BackupTemplate {
   name: string; scope: BackupScope; mode: BackupMode; dest: string;
@@ -257,6 +257,8 @@ function Home({ jobs, disks, templates, go }: {
   const last = jobs[0];
   const activity = aggregateActivity(jobs, Date.now(), 14);
   const maxDay = Math.max(1, ...activity.days.flatMap((d) => [d.upBytes, d.downBytes]));
+  const peakUp = Math.max(0, ...activity.days.map((d) => d.upBytes));
+  const peakDown = Math.max(0, ...activity.days.map((d) => d.downBytes));
   const completed = jobs.filter((j) => j.status === "succeeded").length;
   const scheduledCount = templates.filter((t) => t.schedule && t.schedule !== "manual").length;
   const totalFree = disks.reduce((sum, d) => sum + (d.partitions ?? []).reduce((s, p) => s + p.freeBytes, 0), 0);
@@ -269,6 +271,8 @@ function Home({ jobs, disks, templates, go }: {
             <div className="chart-pill up"><span>↑ Backed up</span><span className="total">{formatBytes(activity.upTotal)}</span></div>
             <div className="chart-pill down"><span>↓ Restored</span><span className="total">{formatBytes(activity.downTotal)}</span></div>
           </div>
+          <div className="peak-pill up">↑ peak {formatBytes(peakUp)}</div>
+          <div className="peak-pill down">↓ peak {formatBytes(peakDown)}</div>
           <div className="mirror-chart" role="img" aria-label={`Backup activity: ${formatBytes(activity.upTotal)} backed up, ${formatBytes(activity.downTotal)} restored over the last 14 days`}>
             {activity.days.map((d) => (
               <div className="mirror-col" key={d.key} title={`${d.key}: ${formatBytes(d.upBytes)} backed up, ${formatBytes(d.downBytes)} restored`}>
