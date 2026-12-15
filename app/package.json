@@ -1,6 +1,6 @@
 {
   "name": "ssd-cloner",
-  "description": "SSD Cloner by Don PELY \u2014 backup, imaging, cloning and migration (Tauri 2)",
+  "description": "SSD Cloner by Don PELY — backup, imaging, cloning and migration (Tauri 2)",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "private": true,
@@ -11,6 +11,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "shots": "node scripts/shoot.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "playwright": "1.65.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
     "vitest": "^3.2.7"

@@ -230,3 +230,5 @@
   Fixes the reported "Could not fetch a valid release JSON" error.
   Pre-1.1.3 installs must install the 1.1.3 setup once (old pubkey
   was empty); updates are automatic from 1.1.3 onward.
+
+- **Playwright in-project (dev-only)**: playwright@1.65.1 pinned devDependency + app/scripts/shoot.mjs (npm run shots) committed; browsers from the shared ms-playwright cache (also used by 100x). Never bundled into installers (devDependency + Tauri bundle inputs are app/dist only). Fresh 1440x900 screenshots recaptured for README/theme-design.
